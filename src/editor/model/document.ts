@@ -236,6 +236,13 @@ export function isAssetReferenced(project: ProjectDocument, assetId: string): bo
       : object.type === "label" && (matches(object.background) || matches(object.styleOverrides.background)));
 }
 
+export function isFontReferenced(project: ProjectDocument, fontId: string): boolean {
+  return project.styles.label.fontFamily === fontId
+    || (project.labelArchetypes ?? []).some((archetype) => archetype.style.fontFamily === fontId)
+    || project.objects.some((object) => object.type === "label"
+      && (object.fontFamily === fontId || object.styleOverrides.fontFamily === fontId));
+}
+
 export function parseProjectDocument(value: unknown): ProjectDocument {
   return projectDocumentSchema.parse(value);
 }

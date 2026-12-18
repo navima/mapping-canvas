@@ -6,12 +6,16 @@ import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import { builtInLabelFonts, isAssetReferenced, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
+import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
 
 type Tool = "select" | "label" | "pan" | "measure";
+
+function formatAssetSize(size: number | undefined): string {
+  return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
+}
 
 function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
   if (type === "image") return <ImageIcon size={14} />;
@@ -769,8 +773,6 @@ export default function App() {
               if (file) void importFont(file);
             }}
           />
-          {(document.fonts?.length ?? 0) > 0 && <ul className="font-list">{document.fonts?.map((font) => <li key={font.id}>{font.name}</li>)}</ul>}
-          {fontImportStatus && <span className="font-status" role="status">{fontImportStatus}</span>}
         </aside>
         {isProjectSettingsOpen && <aside className="project-settings-column" aria-label="Project settings">
           <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
@@ -785,7 +787,15 @@ export default function App() {
             <div className="setting-item font-setting">
               <span className="setting-name">Fonts</span>
               <label className="font-import">{isImportingFont ? "Loading font..." : "Add font"}<input type="file" accept=".woff,.woff2,.ttf,.otf" aria-label="Add project font" disabled={isImportingFont} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void importFont(file); }} /></label>
-              {(document.fonts?.length ?? 0) > 0 && <ul className="font-list">{document.fonts?.map((font) => <li key={font.id}>{font.name}</li>)}</ul>}
+              {(document.fonts?.length ?? 0) === 0 ? <span className="image-list-empty">No project fonts</span> : <ul className="font-list image-list">
+                {document.fonts?.map((font) => {
+                  const referenced = isFontReferenced(document, font.id);
+                  return <li key={font.id}>
+                    <div className="image-list-details"><span className="image-list-name" title={font.name}>{font.name}</span><span>{formatAssetSize(assetStore.get(font.id)?.size)} · {referenced ? "Referenced" : "Not referenced"}</span></div>
+                    <button className="small-icon-button" type="button" title={referenced ? "Referenced fonts cannot be deleted" : `Delete ${font.name}`} aria-label={`Delete ${font.name}`} disabled={referenced} onClick={() => execute({ type: "font.remove", fontId: font.id })}><Trash2 size={15} /></button>
+                  </li>;
+                })}
+              </ul>}
               {fontImportStatus && <span className="font-status" role="status">{fontImportStatus}</span>}
             </div>
             <div className="setting-item image-setting">
@@ -794,10 +804,8 @@ export default function App() {
                 {document.assets.map((asset) => {
                   const name = asset.name ?? asset.labelBackgroundName ?? asset.id;
                   const referenced = isAssetReferenced(document, asset.id);
-                  const size = assetStore.get(asset.id)?.size;
-                  const sizeInMb = size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
                   return <li key={asset.id}>
-                    <div className="image-list-details"><span className="image-list-name" title={name}>{name}</span><span>{sizeInMb} · {referenced ? "Referenced" : "Not referenced"}</span></div>
+                    <div className="image-list-details"><span className="image-list-name" title={name}>{name}</span><span>{formatAssetSize(assetStore.get(asset.id)?.size)} · {referenced ? "Referenced" : "Not referenced"}</span></div>
                     <button className="small-icon-button" type="button" title={referenced ? "Referenced images cannot be deleted" : `Delete ${name}`} aria-label={`Delete ${name}`} disabled={referenced} onClick={() => execute({ type: "asset.remove", assetId: asset.id })}><Trash2 size={15} /></button>
                   </li>;
                 })}

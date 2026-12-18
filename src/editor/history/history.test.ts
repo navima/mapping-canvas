@@ -114,4 +114,25 @@ describe("editor history", () => {
     expect(undone.document.assets).toEqual([asset]);
     expect(editorReducer(undone, { type: "redo" }).document.assets).toEqual([]);
   });
+
+  it("only removes unreferenced fonts and restores them through undo and redo", () => {
+    const project = createProject();
+    const font = { id: "project-font-1", name: "Map", format: "woff2" as const };
+    const label = { id: "label", type: "label" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Label", fontSize: 18, color: "#000000", alignment: "left" as const };
+    const base = { ...project, fonts: [font] };
+    const command = { type: "font.remove" as const, fontId: font.id };
+    for (const referenced of [
+      { ...base, objects: [{ ...label, fontFamily: font.id }] },
+      { ...base, objects: [{ ...label, styleOverrides: { fontFamily: font.id } }] },
+      { ...base, styles: { ...base.styles, label: { ...base.styles.label, fontFamily: font.id } } },
+      { ...base, labelArchetypes: [{ id: "default", name: "Default", style: { fontFamily: font.id } }] },
+    ]) {
+      expect(() => editorReducer(createEditorState(referenced), { type: "execute", command })).toThrow("Font is referenced");
+    }
+    const removed = editorReducer(createEditorState(base), { type: "execute", command });
+    expect(removed.document.fonts).toEqual([]);
+    const undone = editorReducer(removed, { type: "undo" });
+    expect(undone.document.fonts).toEqual([font]);
+    expect(editorReducer(undone, { type: "redo" }).document.fonts).toEqual([]);
+  });
 });

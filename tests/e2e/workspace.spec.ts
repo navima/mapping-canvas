@@ -207,17 +207,22 @@ test("edits, selects, and undoes multiline labels", async ({ page }) => {
 
 test("imports a project font for multiple labels", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  const settings = page.getByRole("complementary", { name: "Project settings" });
   const fontData = readFileSync("node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2");
-  await page.getByLabel("Add project font").setInputFiles({ name: "Broken.woff2", mimeType: "font/woff2", buffer: Buffer.from("not a font") });
+  await settings.getByLabel("Add project font").setInputFiles({ name: "Broken.woff2", mimeType: "font/woff2", buffer: Buffer.from("not a font") });
   await expect(page.getByText("Unable to load Broken.woff2")).toBeVisible();
-  await page.getByLabel("Add project font").setInputFiles({ name: "Orbitron.woff2", mimeType: "font/woff2", buffer: fontData });
+  await settings.getByLabel("Add project font").setInputFiles({ name: "Orbitron.woff2", mimeType: "font/woff2", buffer: fontData });
   await expect(page.getByText("Font Orbitron already exists")).toBeVisible();
-  await page.getByLabel("Add project font").setInputFiles({ name: "Custom Map.woff2", mimeType: "font/woff2", buffer: fontData });
+  await settings.getByLabel("Add project font").setInputFiles({ name: "Custom Map.woff2", mimeType: "font/woff2", buffer: fontData });
   await expect(page.getByText("Added Custom Map")).toBeVisible();
+  const properties = page.getByRole("complementary", { name: "Project panels" });
+  await expect(properties.locator(".font-list, .font-status")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".font-list")).toHaveCount(0);
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(page.locator(".font-list")).toContainText("Custom Map");
+  await settings.getByRole("button", { name: "Close project settings" }).click();
 
   const canvas = page.locator("[data-canvas-host]");
   await page.getByRole("button", { name: "Add label" }).click();
@@ -237,8 +242,34 @@ test("imports a project font for multiple labels", async ({ page }) => {
   await expect(font).toHaveValue(selectedFont);
 });
 
+test("lists project fonts and deletes only unreferenced fonts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  const settings = page.getByRole("complementary", { name: "Project settings" });
+  const fontData = readFileSync("node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2");
+  await settings.getByLabel("Add project font").setInputFiles({ name: "Custom Map.woff2", mimeType: "font/woff2", buffer: fontData });
+  await expect(page.getByText("Added Custom Map")).toBeVisible();
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
+  const fontSelector = page.getByRole("combobox", { name: "Font" });
+  await fontSelector.selectOption({ label: "Custom Map" });
+  const font = settings.locator("li").filter({ hasText: "Custom Map" });
+  await expect(font).toContainText(/MB.*Referenced/);
+  await expect(font.getByRole("button", { name: "Delete Custom Map" })).toBeDisabled();
+  await fontSelector.selectOption({ label: "DM Sans" });
+  await expect(font).toContainText("Not referenced");
+  await font.getByRole("button", { name: "Delete Custom Map" }).click();
+  await expect(settings.getByText("No project fonts")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(font).toContainText("Not referenced");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(font).toContainText("Referenced");
+  await expect(font.getByRole("button", { name: "Delete Custom Map" })).toBeDisabled();
+});
+
 test("imports a dropped project font", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Open project settings" }).click();
   const fontData = readFileSync("node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2");
   const canvas = page.locator("[data-canvas-host]");
   await canvas.evaluate((element) => {
@@ -259,6 +290,7 @@ test("imports a dropped project font", async ({ page }) => {
   await expect(page.locator(".font-list")).toHaveCount(0);
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(page.locator(".font-list")).toContainText("Dropped Map");
+  await page.getByRole("complementary", { name: "Project settings" }).getByRole("button", { name: "Close project settings" }).click();
   await page.getByRole("button", { name: "Add label" }).click();
   await canvas.click({ position: { x: 220, y: 170 } });
   const font = page.getByRole("combobox", { name: "Font" });

@@ -1,4 +1,4 @@
-import { isAssetReferenced, parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { isAssetReferenced, isFontReferenced, parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   layerId?: string;
@@ -37,6 +37,7 @@ export type EditorCommand =
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
   | { type: "font.add"; font: ProjectFont }
+  | { type: "font.remove"; fontId: string }
   | { type: "label-default.update"; updates: LabelStyle }
   | { type: "label-archetype.add"; archetype: LabelArchetype }
   | { type: "label-archetype.update"; archetypeId: string; updates: Partial<Pick<LabelArchetype, "name" | "parentId">> & { style?: LabelStyle } }
@@ -46,6 +47,12 @@ export type EditorCommand =
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "font.remove") {
+    if (!(document.fonts ?? []).some((font) => font.id === command.fontId)) throw new Error(`Unknown font: ${command.fontId}`);
+    if (isFontReferenced(document, command.fontId)) throw new Error(`Font is referenced: ${command.fontId}`);
+    return parseProjectDocument({ ...document, fonts: (document.fonts ?? []).filter((font) => font.id !== command.fontId) });
+  }
+
   if (command.type === "asset.remove") {
     if (!document.assets.some((asset) => asset.id === command.assetId)) throw new Error(`Unknown asset: ${command.assetId}`);
     if (isAssetReferenced(document, command.assetId)) throw new Error(`Asset is referenced: ${command.assetId}`);

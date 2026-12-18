@@ -138,4 +138,19 @@ describe("project archive", () => {
     expect((await readProjectArchive(await writeProjectArchive(undone.document, assets), restoredAssets)).assets).toEqual([asset]);
     expect(restoredAssets.get(asset.id)?.size).toBe(3);
   });
+
+  it("omits deleted fonts from saved archives and restores their bytes after undo", async () => {
+    const font = { id: "project-font-1", name: "Map", format: "woff2" as const };
+    const assets = new AssetStore();
+    assets.set(font.id, new Blob([new Uint8Array([1, 2, 3])]));
+    const initial = createEditorState({ ...createProject(), fonts: [font] });
+    const removed = editorReducer(initial, { type: "execute", command: { type: "font.remove", fontId: font.id } });
+    const archive = await writeProjectArchive(removed.document, assets);
+    expect((await JSZip.loadAsync(archive)).file(`fonts/${font.id}.woff2`)).toBeNull();
+    expect((await readProjectArchive(archive)).fonts).toEqual([]);
+    const undone = editorReducer(removed, { type: "undo" });
+    const restoredAssets = new AssetStore();
+    expect((await readProjectArchive(await writeProjectArchive(undone.document, assets), restoredAssets)).fonts).toEqual([font]);
+    expect(restoredAssets.get(font.id)?.size).toBe(3);
+  });
 });
