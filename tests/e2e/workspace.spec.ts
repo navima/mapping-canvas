@@ -1,5 +1,36 @@
 import { expect, test } from "@playwright/test";
 
+test("locks object dragging and restores movement when unlocked", async ({ page }) => {
+  await page.goto("/");
+  const canvasHost = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvasHost.click({ position: { x: 240, y: 180 } });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+
+  const lock = page.getByRole("checkbox", { name: "Lock position" });
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  await lock.check();
+  const bounds = await canvasHost.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 245, bounds!.y + 185);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 285, bounds!.y + 205);
+  await page.mouse.up();
+  await expect(positionX).toHaveValue("240");
+  await expect(lock).toBeChecked();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(lock).not.toBeChecked();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(lock).toBeChecked();
+  await lock.uncheck();
+  await page.mouse.move(bounds!.x + 245, bounds!.y + 185);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 285, bounds!.y + 205);
+  await page.mouse.up();
+  await expect(positionX).toHaveValue("280");
+});
+
 test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Mapping Canvas home" })).toBeVisible();
@@ -323,6 +354,14 @@ test("replaces an image in place and supports undo and redo", async ({ page }) =
   await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).toBe(0);
   await page.getByRole("button", { name: "Redo" }).click();
   await expect.poll(async () => Buffer.compare(replaced, await scene.screenshot())).toBe(0);
+
+  await page.getByRole("checkbox", { name: "Lock position" }).check();
+  await page.mouse.move(bounds!.x + 305, bounds!.y + 205);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 345, bounds!.y + 225);
+  await page.mouse.up();
+  await expect(page.getByRole("spinbutton", { name: "Image position X" })).toHaveValue("300");
+  await expect(page.getByRole("spinbutton", { name: "Image position Y" })).toHaveValue("200");
 });
 
 test("shows image processing until imports and replacements finish or fail", async ({ page }) => {

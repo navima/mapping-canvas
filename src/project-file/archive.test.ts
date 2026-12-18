@@ -22,6 +22,7 @@ describe("project archive", () => {
       position: { x: 10, y: 20 },
       rotation: 0,
       zOrder: 0,
+      locked: true,
       styleOverrides: {},
       assetId: asset.id,
       width: asset.width,

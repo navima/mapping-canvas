@@ -10,6 +10,7 @@ const objectBaseSchema = z.object({
   position: pointSchema,
   rotation: z.number().finite(),
   zOrder: z.number().int().nonnegative(),
+  locked: z.boolean().optional(),
   styleOverrides: styleOverridesSchema,
 });
 

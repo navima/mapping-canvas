@@ -278,7 +278,7 @@ export default function CanvasViewport({
       tool: interactionTool,
       start: screenPosition,
       objectId: interactionTool === "select" ? hitObject?.id ?? null : null,
-      origin: interactionTool === "select" && hitObject
+      origin: interactionTool === "select" && hitObject && !hitObject.locked
         ? hitObject.position
         : measurementMode ? measurementStart : null,
       cameraOrigin: camera,

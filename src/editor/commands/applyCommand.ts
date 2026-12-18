@@ -4,6 +4,7 @@ export type CanvasObjectUpdates = {
   position?: Point;
   rotation?: number;
   zOrder?: number;
+  locked?: boolean;
   text?: string;
   fontSize?: number;
   color?: string;
