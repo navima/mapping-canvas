@@ -1,8 +1,107 @@
 import { expect, test } from "@playwright/test";
 
-test("opens the Mapping Canvas workspace", async ({ page }) => {
+test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Mapping Canvas home" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Layers" })).toBeVisible();
   await expect(page.getByText("Your map starts here")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add label" }).click();
+  const canvasHost = page.locator("[data-canvas-host]");
+  await canvasHost.click({ position: { x: 240, y: 180 } });
+  const labelText = page.getByRole("textbox", { name: "Label text" });
+  await expect(labelText).toHaveValue("New label");
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvasHost.click({ position: { x: 600, y: 300 } });
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+  await canvasHost.click({ position: { x: 325, y: 190 } });
+  await expect(labelText).toHaveValue("New label");
+
+  const canvasBounds = await canvasHost.boundingBox();
+  expect(canvasBounds).not.toBeNull();
+  await page.mouse.move(canvasBounds!.x + 242, canvasBounds!.y + 185);
+  await page.mouse.down();
+  await page.mouse.move(canvasBounds!.x + 282, canvasBounds!.y + 205);
+  await page.mouse.up();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("280");
+
+  const sceneCanvas = page.locator("[data-canvas-host] canvas").first();
+  const originalCanvas = await sceneCanvas.screenshot();
+  await labelText.fill("Harbor");
+  const updatedCanvas = await sceneCanvas.screenshot();
+  expect(Buffer.compare(originalCanvas, updatedCanvas)).not.toBe(0);
+  await labelText.press("Enter");
+  await expect(labelText).toHaveValue("Harbor");
+
+  const rotation = page.getByRole("slider", { name: "Rotation" });
+  await rotation.press("ArrowRight");
+  await expect(rotation).toHaveValue("1");
+
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  await positionX.fill("44");
+  await positionX.press("Enter");
+  await expect(positionX).toHaveValue("44");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(positionX).not.toHaveValue("44");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(positionX).toHaveValue("44");
+
+  await page.getByRole("button", { name: "Delete selected object" }).click();
+  await expect(page.getByText("0 objects | 1 layer")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+});
+
+test("selects either label when multiple labels are on the canvas", async ({ page }) => {
+  const hitLogs: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("[canvas-hit]")) hitLogs.push(message.text());
+  });
+  await page.goto("/?debugHits=1");
+  const canvasHost = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvasHost.click({ position: { x: 180, y: 140 } });
+  await canvasHost.click({ position: { x: 500, y: 340 } });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+
+  await canvasHost.click({ position: { x: 265, y: 150 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await canvasHost.click({ position: { x: 585, y: 350 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("500");
+  await canvasHost.click({ position: { x: 265, y: 150 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await canvasHost.click({ position: { x: 585, y: 350 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("500");
+  expect(hitLogs.some((log) => log.includes("pointerdown:manual-hit"))).toBe(true);
+});
+
+test("adds and selects labels when their hit boxes overlap", async ({ page }) => {
+  await page.goto("/");
+  const canvasHost = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvasHost.click({ position: { x: 180, y: 140 } });
+  await canvasHost.click({ position: { x: 185, y: 145 } });
+  await expect(page.getByText("2 objects | 1 layer")).toBeVisible();
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  await canvasHost.click({ position: { x: 171, y: 136 } });
+  await expect(positionX).toHaveValue("180");
+  await canvasHost.click({ position: { x: 190, y: 150 } });
+  await expect(positionX).toHaveValue("185");
+});
+
+test("double-clicking a label focuses its text field", async ({ page }) => {
+  await page.goto("/");
+  const canvasHost = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvasHost.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvasHost.dblclick({ position: { x: 225, y: 175 } });
+
+  const textInput = page.getByRole("textbox", { name: "Label text" });
+  await expect(textInput).toBeFocused();
+  await expect(textInput).toHaveJSProperty("selectionStart", 0);
+  await expect(textInput).toHaveJSProperty("selectionEnd", "New label".length);
 });

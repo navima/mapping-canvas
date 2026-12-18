@@ -1,13 +1,85 @@
-import { useState } from "react";
-import { Compass, GripVertical, Hand, Layers3, MousePointer2, Plus, Ruler, Settings2 } from "lucide-react";
+import { useEffect, useReducer, useRef, useState } from "react";
+import { Compass, GripVertical, Hand, Layers3, MousePointer2, Plus, Redo2, Ruler, Settings2, Trash2, Type, Undo2 } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
+import type { EditorCommand } from "../editor/commands/applyCommand";
+import type { CanvasObject, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
+import { createEditorState, editorReducer } from "../editor/history/history";
 
-type Tool = "select" | "pan" | "measure";
+type Tool = "select" | "label";
 
 export default function App() {
-  const [project] = useState(() => createProject());
+  const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
+  const { document } = state;
+  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
+  const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
+  const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
+  const labelTextInputRef = useRef<HTMLInputElement>(null);
+  const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
+  const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
+
+  useEffect(() => {
+    if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
+    labelTextInputRef.current?.focus();
+    labelTextInputRef.current?.select();
+    setPendingTextFocusId(null);
+  }, [pendingTextFocusId, selectedLabel?.id]);
+
+  function execute(command: EditorCommand) {
+    dispatch({ type: "execute", command });
+  }
+
+  function createLabel(position: Point) {
+    const layer = document.layers[document.layers.length - 1];
+    const topZOrder = document.objects
+      .filter((object) => object.layerId === layer.id)
+      .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    const label: CanvasObject = {
+      id: crypto.randomUUID(),
+      type: "label",
+      layerId: layer.id,
+      position,
+      rotation: 0,
+      zOrder: topZOrder + 1,
+      styleOverrides: {},
+      text: "New label",
+      fontSize: document.styles.label.fontSize,
+      color: document.styles.label.color,
+    };
+    execute({ type: "object.add", object: label });
+    setSelectedObjectId(label.id);
+  }
+
+  function commitTextDraft() {
+    if (!selectedLabel || textDraft?.objectId !== selectedLabel.id) return;
+    if (textDraft.text !== selectedLabel.text) {
+      execute({ type: "object.update", objectId: selectedLabel.id, updates: { text: textDraft.text } });
+    }
+    setTextDraft(null);
+  }
+
+  function updateLabelPosition(labelId: string, property: "x" | "y", rawValue: string) {
+    if (rawValue.trim() === "") return;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value)) return;
+    const currentLabel = document.objects.find((object) => object.id === labelId);
+    if (currentLabel?.type !== "label") return;
+    execute({
+      type: "object.update",
+      objectId: labelId,
+      updates: { position: { ...currentLabel.position, [property]: value } },
+    });
+  }
+
+  function commitRotationDraft() {
+    if (!selectedLabel || rotationDraft?.objectId !== selectedLabel.id) return;
+    if (rotationDraft.rotation !== selectedLabel.rotation) {
+      execute({ type: "object.update", objectId: selectedLabel.id, updates: { rotation: rotationDraft.rotation } });
+    }
+    setRotationDraft(null);
+  }
 
   return (
     <main className="workspace">
@@ -18,10 +90,10 @@ export default function App() {
         </a>
         <div className="project-title">
           <span className="project-dot" />
-          <span>{project.name}</span>
+          <span>{document.name}</span>
           <span className="save-state">Saved locally</span>
         </div>
-        <button className="top-action" type="button" title="Project settings" aria-label="Project settings">
+        <button className="top-action" type="button" title="Project settings" aria-label="Project settings" disabled>
           <Settings2 size={17} />
         </button>
       </header>
@@ -32,29 +104,44 @@ export default function App() {
             <button className={`tool-button ${activeTool === "select" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("select")} title="Select" aria-label="Select" aria-pressed={activeTool === "select"}>
               <MousePointer2 size={18} />
             </button>
-            <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
+            <button className={`tool-button ${activeTool === "label" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("label")} title="Add label" aria-label="Add label" aria-pressed={activeTool === "label"}>
+              <Type size={18} />
+            </button>
+            <button className="tool-button" type="button" title="Pan (coming soon)" aria-label="Pan" disabled>
               <Hand size={18} />
             </button>
-            <button className={`tool-button ${activeTool === "measure" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("measure")} title="Measure" aria-label="Measure" aria-pressed={activeTool === "measure"}>
+            <button className="tool-button" type="button" title="Measure (coming soon)" aria-label="Measure" disabled>
               <Ruler size={18} />
             </button>
           </div>
           <span className="rail-rule" />
-          <button className="tool-button add-tool" type="button" title="Add object" aria-label="Add object">
-            <Plus size={19} />
-          </button>
           <div className="rail-bottom"><span className="keyboard-hint">M</span></div>
         </aside>
 
         <section className="canvas-column" aria-label="Editor">
           <div className="canvas-toolbar">
-            <div className="tool-label"><span className="tool-indicator" />{activeTool === "select" ? "Select" : activeTool === "pan" ? "Pan" : "Measure"}</div>
-            <div className="canvas-meta"><span>100%</span><span className="meta-divider" /><span>Untitled map</span></div>
+            <div className="tool-label"><span className="tool-indicator" />{activeTool === "select" ? "Select" : "Add label"}</div>
+            <div className="canvas-actions">
+              <button className="canvas-action" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={15} /></button>
+              <button className="canvas-action" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={15} /></button>
+              <span className="meta-divider" />
+              <span>100%</span><span className="meta-divider" /><span>{document.name}</span>
+            </div>
           </div>
-          <CanvasViewport />
+          <CanvasViewport
+            document={document}
+            activeTool={activeTool}
+            selectedObjectId={selectedObjectId}
+            draftText={textDraft}
+            draftRotation={rotationDraft}
+            onSelect={setSelectedObjectId}
+            onFocusLabel={setPendingTextFocusId}
+            onCreateLabel={createLabel}
+            onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
+          />
           <footer className="statusbar">
             <span><span className="status-led" />Ready</span>
-            <span>0 objects <span className="status-separator">|</span> 1 layer</span>
+            <span>{document.objects.length} {document.objects.length === 1 ? "object" : "objects"} <span className="status-separator">|</span> {document.layers.length} {document.layers.length === 1 ? "layer" : "layers"}</span>
             <span className="coordinates">X 0 <span className="status-separator">|</span> Y 0</span>
           </footer>
         </section>
@@ -62,22 +149,36 @@ export default function App() {
         <aside className="inspector" aria-label="Project panels">
           <section className="panel-section layers-section">
             <div className="panel-heading">
-              <div className="panel-title"><Layers3 size={15} /><h2>Layers</h2><span className="count-badge">1</span></div>
-              <button className="small-icon-button" type="button" title="Add layer" aria-label="Add layer"><Plus size={16} /></button>
+              <div className="panel-title"><Layers3 size={15} /><h2>Layers</h2><span className="count-badge">{document.layers.length}</span></div>
+              <button className="small-icon-button" type="button" title="Add layer" aria-label="Add layer" disabled><Plus size={16} /></button>
             </div>
-            <button className="layer-row" type="button" aria-pressed="true">
-              <span className="layer-grip" aria-hidden="true"><GripVertical size={13} /></span><span className="layer-swatch" /><span className="layer-name">Layer 1</span><span className="layer-visible" />
-            </button>
+            {document.layers.map((layer) => (
+              <button className="layer-row" type="button" aria-pressed="true" key={layer.id}>
+                <span className="layer-grip" aria-hidden="true"><GripVertical size={13} /></span><span className="layer-swatch" /><span className="layer-name">{layer.name}</span><span className={`layer-visible ${layer.visible ? "" : "is-hidden"}`} />
+              </button>
+            ))}
           </section>
           <section className="panel-section properties-section">
             <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div></div>
-            <div className="empty-properties">
-              <span className="empty-ring"><MousePointer2 size={16} /></span>
-              <strong>Nothing selected</strong>
-              <span>Select an object to inspect its properties.</span>
-            </div>
+            {selectedLabel ? (
+              <div className="properties-form">
+                <label className="property-field"><span>Text</span><input ref={labelTextInputRef} aria-label="Label text" type="text" value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                  <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                </div>
+                <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
+                <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedLabel.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete label</button>
+              </div>
+            ) : (
+              <div className="empty-properties">
+                <span className="empty-ring"><MousePointer2 size={16} /></span>
+                <strong>Nothing selected</strong>
+                <span>Select an object to inspect its properties.</span>
+              </div>
+            )}
           </section>
-          <div className="inspector-footer"><span className="scale-label">PROJECT SCALE</span><span className="scale-value">Not calibrated</span><button type="button" className="calibrate-button">Calibrate</button></div>
+          <div className="inspector-footer"><span className="scale-label">PROJECT SCALE</span><span className="scale-value">Not calibrated</span><button type="button" className="calibrate-button" disabled>Calibrate</button></div>
         </aside>
       </div>
     </main>
