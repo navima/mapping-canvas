@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { Compass, GripVertical, Hand, Layers3, MousePointer2, Plus, Redo2, Ruler, Settings2, Trash2, Type, Undo2 } from "lucide-react";
+import { Compass, GripVertical, Hand, Image as ImageIcon, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { EditorCommand } from "../editor/commands/applyCommand";
 import type { CanvasObject, Point } from "../editor/model/document";
@@ -7,6 +7,13 @@ import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
 type Tool = "select" | "label";
+
+function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
+  if (type === "image") return <ImageIcon size={14} />;
+  if (type === "label") return <Type size={14} />;
+  if (type === "area") return <Shapes size={14} />;
+  return <Route size={14} />;
+}
 
 export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
@@ -19,6 +26,20 @@ export default function App() {
   const labelTextInputRef = useRef<HTMLInputElement>(null);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
+  const objectGroups = [...document.layers].reverse().map((layer) => {
+    const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
+    const objects = document.objects
+      .filter((object) => object.layerId === layer.id)
+      .sort((left, right) => right.zOrder - left.zOrder)
+      .map((object) => {
+        typeCounts[object.type] += 1;
+        const typeName = object.type[0].toUpperCase() + object.type.slice(1);
+        const fallbackName = `${typeName} ${typeCounts[object.type]}`;
+        const name = object.type === "label" ? object.text.trim() || fallbackName : fallbackName;
+        return { object, name };
+      });
+    return { layer, objects };
+  });
 
   useEffect(() => {
     if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
@@ -157,6 +178,42 @@ export default function App() {
                 <span className="layer-grip" aria-hidden="true"><GripVertical size={13} /></span><span className="layer-swatch" /><span className="layer-name">{layer.name}</span><span className={`layer-visible ${layer.visible ? "" : "is-hidden"}`} />
               </button>
             ))}
+          </section>
+          <section className="panel-section objects-section" aria-labelledby="objects-heading">
+            <div className="panel-heading">
+              <div className="panel-title"><Shapes size={15} /><h2 id="objects-heading">Objects</h2><span className="count-badge">{document.objects.length}</span></div>
+            </div>
+            {document.objects.length === 0 ? (
+              <p className="empty-object-list">No objects</p>
+            ) : (
+              <div className="object-groups">
+                {objectGroups.map(({ layer, objects }) => objects.length > 0 && (
+                  <section className="object-group" aria-label={`${layer.name} objects`} key={layer.id}>
+                    <h3 className="object-group-title">{layer.name}</h3>
+                    <ul className="object-items" aria-label={`Objects in ${layer.name}`}>
+                      {objects.map(({ object, name }) => (
+                        <li key={object.id}>
+                          <button
+                            className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""}`}
+                            type="button"
+                            aria-label={`${name}, ${object.type}, ${layer.name}`}
+                            aria-pressed={selectedObjectId === object.id}
+                            onClick={() => {
+                              setActiveTool("select");
+                              setSelectedObjectId(object.id);
+                            }}
+                          >
+                            <ObjectTypeIcon type={object.type} />
+                            <span className="object-row-name">{name}</span>
+                            <span className="object-row-type">{object.type}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )}
           </section>
           <section className="panel-section properties-section">
             <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div></div>

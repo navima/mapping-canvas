@@ -105,3 +105,31 @@ test("double-clicking a label focuses its text field", async ({ page }) => {
   await expect(textInput).toHaveJSProperty("selectionStart", 0);
   await expect(textInput).toHaveJSProperty("selectionEnd", "New label".length);
 });
+
+test("outliner lists objects and selects them", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const addLabel = page.getByRole("button", { name: "Add label" });
+  await addLabel.click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+  const labelInput = page.getByRole("textbox", { name: "Label text" });
+  await labelInput.fill("North Shore");
+  await labelInput.press("Enter");
+
+  await canvas.click({ position: { x: 420, y: 300 } });
+  await labelInput.fill("Old Harbor");
+  await labelInput.press("Enter");
+
+  const firstObject = page.getByRole("button", { name: "North Shore, label, Layer 1" });
+  const secondObject = page.getByRole("button", { name: "Old Harbor, label, Layer 1" });
+  await expect(firstObject).toBeVisible();
+  await expect(secondObject).toHaveAttribute("aria-pressed", "true");
+
+  await firstObject.click();
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("North Shore");
+  await expect(firstObject).toHaveAttribute("aria-pressed", "true");
+  await expect(secondObject).toHaveAttribute("aria-pressed", "false");
+
+  await secondObject.click();
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Old Harbor");
+});
