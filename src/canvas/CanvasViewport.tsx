@@ -638,7 +638,7 @@ export default function CanvasViewport({
         </Stage>
       )}
       {isFileDragOver && (
-        <div className="file-drop-overlay" aria-hidden="true">Drop image to add to map</div>
+        <div className="file-drop-overlay" aria-hidden="true">Drop image or font</div>
       )}
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">

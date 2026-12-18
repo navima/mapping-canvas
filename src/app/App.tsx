@@ -365,7 +365,12 @@ export default function App() {
             onCreateLabel={createLabel}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
             onCameraChange={setCamera}
-            onDropFiles={(files, position) => { void trackImageOperation(() => importDroppedImages(files, position)); }}
+            onDropFiles={(files, position) => {
+              const fontFiles = files.filter((file) => /\.(woff2?|ttf|otf)$/i.test(file.name));
+              const imageFiles = files.filter(isSupportedImageFile);
+              if (imageFiles.length > 0 || fontFiles.length === 0) void trackImageOperation(() => importDroppedImages(files, position));
+              if (fontFiles.length > 0) void (async () => { for (const file of fontFiles) await importFont(file); })();
+            }}
           />
           {pendingImageOperations > 0 && (
             <div className="image-progress-overlay">

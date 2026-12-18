@@ -87,6 +87,35 @@ test("imports a project font for multiple labels", async ({ page }) => {
   await expect(font).toHaveValue(selectedFont);
 });
 
+test("imports a dropped project font", async ({ page }) => {
+  await page.goto("/");
+  const fontData = readFileSync("node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2");
+  const canvas = page.locator("[data-canvas-host]");
+  await canvas.evaluate((element) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["invalid"], "Broken.woff2", { type: "font/woff2" }));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.getByText("Unable to load Broken.woff2")).toBeVisible();
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "Dropped Map.woff2", { type: "font/woff2" }));
+    element.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  }, [...fontData]);
+  await expect(page.getByText("Added Dropped Map")).toBeVisible();
+  await expect(page.locator(".font-list")).toContainText("Dropped Map");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".font-list")).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.locator(".font-list")).toContainText("Dropped Map");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const font = page.getByRole("combobox", { name: "Font" });
+  await font.selectOption({ label: "Dropped Map" });
+  await expect(font.locator("option:checked")).toHaveText("Dropped Map");
+});
+
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {
   await page.goto("/");
   const canvasHost = page.locator("[data-canvas-host]");
