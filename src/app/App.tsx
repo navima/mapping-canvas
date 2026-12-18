@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -24,6 +24,7 @@ export default function App() {
   const { document } = state;
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
   const [assetStore] = useState(() => new AssetStore());
   const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
@@ -314,7 +315,7 @@ export default function App() {
           <span>{document.name}</span>
           <span className="save-state">Saved locally</span>
         </div>
-        <button className="top-action" type="button" title="Project settings" aria-label="Project settings" disabled>
+        <button className="top-action" type="button" title="Project settings" aria-label="Project settings" aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
           <Settings2 size={17} />
         </button>
       </header>
@@ -490,9 +491,10 @@ export default function App() {
               </div>
             )}
           </section>
-          <section className="project-settings" aria-labelledby="project-settings-heading">
+          {isProjectSettingsOpen && <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
             <div className="panel-heading">
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
+              <button className="small-icon-button" type="button" title="Close project settings" aria-label="Close project settings" onClick={() => setIsProjectSettingsOpen(false)}><X size={15} /></button>
             </div>
             <div className="setting-item font-setting">
               <span className="setting-name">Fonts</span>
@@ -518,7 +520,7 @@ export default function App() {
                 <span>m / unit</span>
               </label>
             </div>
-          </section>
+          </section>}
         </aside>
       </div>
     </main>

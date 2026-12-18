@@ -746,12 +746,21 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
 test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
+  const settingsButton = page.getByRole("button", { name: "Project settings", exact: true });
+  await expect(settingsButton).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { name: "Project Settings" })).toBeHidden();
+  await settingsButton.click();
+  await expect(settingsButton).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("heading", { name: "Project Settings" })).toBeVisible();
   await expect(page.getByText("Scale", { exact: true })).toBeVisible();
   const scaleInput = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
   await scaleInput.fill("2.5");
   await scaleInput.press("Enter");
   await expect(page.getByText("1 unit = 2.50 m")).toBeVisible();
+  await page.getByRole("button", { name: "Close project settings" }).click();
+  await expect(page.getByRole("heading", { name: "Project Settings" })).toBeHidden();
+  await settingsButton.click();
+  await expect(page.getByRole("heading", { name: "Project Settings" })).toBeVisible();
   const bounds = await canvas.boundingBox();
   expect(bounds).not.toBeNull();
 
