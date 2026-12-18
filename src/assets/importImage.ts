@@ -21,14 +21,7 @@ export async function importImageFile(file: File): Promise<ImportedImage> {
 
   const bitmap = await createImageBitmap(file);
   try {
-    const canvas = document.createElement("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new Error("Unable to prepare image for WebP encoding");
-    context.drawImage(bitmap, 0, 0);
-
-    const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const { width, height } = bitmap;
     const encoded = await new Promise<ArrayBuffer>((resolve, reject) => {
       const worker = new Worker(new URL("./encodeImage.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = (event: MessageEvent<{ data?: ArrayBuffer; error?: string }>) => {
@@ -40,11 +33,11 @@ export async function importImageFile(file: File): Promise<ImportedImage> {
         worker.terminate();
         reject(new Error("Unable to encode image"));
       };
-      worker.postMessage(imageData, [imageData.data.buffer]);
+      worker.postMessage(bitmap, [bitmap]);
     });
     const id = crypto.randomUUID();
     return {
-      asset: { id, mediaType: "image/webp", width: bitmap.width, height: bitmap.height },
+      asset: { id, mediaType: "image/webp", width, height },
       data: new Blob([encoded], { type: "image/webp" }),
     };
   } finally {

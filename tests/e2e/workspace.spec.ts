@@ -364,6 +364,13 @@ test("shows image processing until imports and replacements finish or fail", asy
   await expect(status).toHaveText("Processing images...");
   await expect(progress).toBeVisible();
   await expect(progress).not.toHaveAttribute("aria-valuenow");
+  const indicator = progress.locator(".image-progress-indicator");
+  const transform = () => indicator.evaluate((element) => getComputedStyle(element).transform);
+  const initialTransform = await transform();
+  await expect.poll(transform).not.toBe(initialTransform);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reducedMotionTransform = await transform();
+  await expect.poll(transform).not.toBe(reducedMotionTransform);
   const progressBounds = await progress.boundingBox();
   const viewport = page.viewportSize();
   expect(progressBounds).not.toBeNull();
