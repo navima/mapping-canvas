@@ -567,22 +567,15 @@ export default function App() {
             </button>
           </div>
           <span className="rail-rule" />
-          <div className="rail-bottom"><span className="keyboard-hint">M</span></div>
+          <div className="rail-bottom">
+            <div className="history-actions rail-history-actions">
+              <button className="tool-button" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={18} /></button>
+              <button className="tool-button" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={18} /></button>
+            </div>
+          </div>
         </aside>
 
         <section className="canvas-column" aria-label="Editor">
-          <div className="canvas-toolbar">
-            <div className="tool-label">
-              <span className="tool-indicator" />
-              <span>{activeTool === "select" ? "Select" : activeTool === "label" ? "Add label" : activeTool === "pan" ? "Pan" : "Measure"}</span>
-            </div>
-            <div className="canvas-actions">
-              <button className="canvas-action" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={15} /></button>
-              <button className="canvas-action" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={15} /></button>
-              <span className="meta-divider" />
-              <span aria-label="Zoom level">{Math.round(camera.scale * 100)}%</span><span className="meta-divider" /><span>{document.name}</span>
-            </div>
-          </div>
           <CanvasViewport
             document={document}
             camera={camera}
