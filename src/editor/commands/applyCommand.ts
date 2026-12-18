@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type LabelAlignment, type Point, type ProjectDocument } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type LabelAlignment, type Point, type ProjectDocument, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   position?: Point;
@@ -22,7 +22,8 @@ export type CanvasObjectUpdates = {
 export type EditorCommand =
   | { type: "object.add"; object: CanvasObject }
   | { type: "object.remove"; objectId: string }
-  | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates };
+  | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
+  | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
   if (command.type === "object.add") {
@@ -40,6 +41,10 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       index === objectIndex ? { ...object, ...command.updates } as CanvasObject : object,
     );
     return parseProjectDocument({ ...document, objects });
+  }
+
+  if (command.type === "scale.set") {
+    return parseProjectDocument({ ...document, scale: command.scale });
   }
 
   if (!document.objects.some((object) => object.id === command.objectId)) {

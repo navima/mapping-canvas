@@ -63,6 +63,11 @@ const assetSchema = z.object({
   height: z.number().positive().finite(),
 });
 
+const scaleCalibrationSchema = z.object({
+  canvasDistance: z.number().positive().finite(),
+  meters: z.number().positive().finite(),
+});
+
 const projectDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
@@ -76,7 +81,7 @@ const projectDocumentSchema = z.object({
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
   }),
-  scale: z.object({ canvasDistance: z.number().positive(), meters: z.number().positive() }).nullable(),
+  scale: scaleCalibrationSchema.nullable(),
 }).superRefine((project, context) => {
   const layerIds = new Set(project.layers.map((layer) => layer.id));
   const assetIds = new Set(project.assets.map((asset) => asset.id));
@@ -100,6 +105,7 @@ const projectDocumentSchema = z.object({
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>;
 export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
+export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;
 

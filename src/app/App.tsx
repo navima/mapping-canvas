@@ -8,7 +8,7 @@ import type { CanvasObject, LabelAlignment, Point } from "../editor/model/docume
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
-type Tool = "select" | "label" | "pan";
+type Tool = "select" | "label" | "pan" | "measure";
 
 function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
   if (type === "image") return <ImageIcon size={14} />;
@@ -117,6 +117,18 @@ export default function App() {
     setRotationDraft(null);
   }
 
+  function updateScaleMetersPerCanvasUnit(rawValue: string) {
+    if (rawValue.trim() === "") {
+      if (document.scale) execute({ type: "scale.set", scale: null });
+      return;
+    }
+    const meters = Number(rawValue);
+    if (!Number.isFinite(meters) || meters <= 0) return;
+    const currentMetersPerUnit = document.scale ? document.scale.meters / document.scale.canvasDistance : null;
+    if (currentMetersPerUnit === meters) return;
+    execute({ type: "scale.set", scale: { canvasDistance: 1, meters } });
+  }
+
   return (
     <main className="workspace">
       <header className="topbar">
@@ -146,7 +158,7 @@ export default function App() {
             <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
               <Hand size={18} />
             </button>
-            <button className="tool-button" type="button" title="Measure (coming soon)" aria-label="Measure" disabled>
+            <button className={`tool-button ${activeTool === "measure" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("measure")} title="Measure" aria-label="Measure" aria-pressed={activeTool === "measure"}>
               <Ruler size={18} />
             </button>
           </div>
@@ -156,7 +168,10 @@ export default function App() {
 
         <section className="canvas-column" aria-label="Editor">
           <div className="canvas-toolbar">
-            <div className="tool-label"><span className="tool-indicator" />{activeTool === "select" ? "Select" : activeTool === "label" ? "Add label" : "Pan"}</div>
+            <div className="tool-label">
+              <span className="tool-indicator" />
+              <span>{activeTool === "select" ? "Select" : activeTool === "label" ? "Add label" : activeTool === "pan" ? "Pan" : "Measure"}</span>
+            </div>
             <div className="canvas-actions">
               <button className="canvas-action" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={15} /></button>
               <button className="canvas-action" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={15} /></button>
@@ -260,7 +275,24 @@ export default function App() {
               </div>
             )}
           </section>
-          <div className="inspector-footer"><span className="scale-label">PROJECT SCALE</span><span className="scale-value">Not calibrated</span><button type="button" className="calibrate-button" disabled>Calibrate</button></div>
+          <div className="inspector-footer">
+            <span className="scale-label">PROJECT SCALE</span>
+            <span className="scale-value">{document.scale ? `1 unit = ${(document.scale.meters / document.scale.canvasDistance).toPrecision(3)} m` : "Not set"}</span>
+            <label className="scale-input-field">
+              <input
+                key={document.scale ? `${document.scale.canvasDistance}-${document.scale.meters}` : "unset"}
+                aria-label="Meters per canvas unit"
+                type="number"
+                min="0.000001"
+                step="any"
+                placeholder="Not set"
+                defaultValue={document.scale ? document.scale.meters / document.scale.canvasDistance : ""}
+                onBlur={(event) => updateScaleMetersPerCanvasUnit(event.currentTarget.value)}
+                onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+              />
+              <span>m / unit</span>
+            </label>
+          </div>
         </aside>
       </div>
     </main>

@@ -3,6 +3,19 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("undoes and redoes scale calibration", () => {
+    const initial = createEditorState(createProject());
+    const calibrated = editorReducer(initial, {
+      type: "execute",
+      command: { type: "scale.set", scale: { canvasDistance: 200, meters: 500 } },
+    });
+
+    expect(calibrated.document.scale).toEqual({ canvasDistance: 200, meters: 500 });
+    const undone = editorReducer(calibrated, { type: "undo" });
+    expect(undone.document.scale).toBeNull();
+    expect(editorReducer(undone, { type: "redo" }).document.scale).toEqual({ canvasDistance: 200, meters: 500 });
+  });
+
   it("undoes and redoes a completed object update", () => {
     const initial = createProject();
     const label = {

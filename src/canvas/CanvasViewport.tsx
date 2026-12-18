@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
+import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Point, ProjectDocument } from "../editor/model/document";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import { getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const gridSpacing = 48;
+const measurementEpsilon = 1;
 
-type Tool = "select" | "label" | "pan";
+type Tool = "select" | "label" | "pan" | "measure";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
@@ -15,12 +16,19 @@ type PointerInteraction = {
   origin: Point | null;
   cameraOrigin: CameraTransform | null;
   moved: boolean;
+  measurementMode: "tool" | "middle" | null;
+  measurementPointCount: number;
 };
 type PinchInteraction = {
   pointerIds: [number, number];
   startDistance: number;
   startScale: number;
   projectAnchor: Point;
+};
+type Measurement = {
+  points: Point[];
+  cursor: Point;
+  active: boolean;
 };
 type CanvasHitEvent = {
   target: {
@@ -53,6 +61,25 @@ function logPointerHitDetection(phase: string, activeTool: Tool, pointer: Point,
   console.debug(`[canvas-hit] ${JSON.stringify({ phase, activeTool, objectId, domTarget, pointer })}`);
 }
 
+function getMeasurementSegments(measurement: Measurement) {
+  const segments = measurement.points.slice(1).map((point, index) => ({
+    start: measurement.points[index],
+    end: point,
+  }));
+  const lastPoint = measurement.points[measurement.points.length - 1];
+  if (measurement.active && lastPoint && Math.hypot(measurement.cursor.x - lastPoint.x, measurement.cursor.y - lastPoint.y) > 0) {
+    segments.push({ start: lastPoint, end: measurement.cursor });
+  }
+  return segments;
+}
+
+function getMeasurementCanvasDistance(measurement: Measurement): number {
+  return getMeasurementSegments(measurement).reduce(
+    (total, segment) => total + Math.hypot(segment.end.x - segment.start.x, segment.end.y - segment.start.y),
+    0,
+  );
+}
+
 type CanvasViewportProps = {
   document: ProjectDocument;
   camera: CameraTransform;
@@ -83,6 +110,7 @@ export default function CanvasViewport({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
+  const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
@@ -159,6 +187,13 @@ export default function CanvasViewport({
     return Math.hypot(second.x - first.x, second.y - first.y);
   }
 
+  function getMeasurementText(value: Measurement): string {
+    const canvasDistance = getMeasurementCanvasDistance(value);
+    if (!document.scale) return `${canvasDistance.toFixed(1)} canvas units`;
+    const meters = canvasDistance * document.scale.meters / document.scale.canvasDistance;
+    return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters.toFixed(2)} m`;
+  }
+
   function findLabelAtPoint(position: Point) {
     for (const layer of [...document.layers].reverse()) {
       if (!layer.visible) continue;
@@ -188,8 +223,10 @@ export default function CanvasViewport({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const rightButtonPan = event.pointerType === "mouse" && event.button === 2;
-    if (event.pointerType === "mouse" && event.button !== 0 && !rightButtonPan) return;
-    const interactionTool = rightButtonPan ? "pan" : activeTool;
+    const middleButtonMeasure = event.pointerType === "mouse" && event.button === 1;
+    if (event.pointerType === "mouse" && event.button !== 0 && !rightButtonPan && !middleButtonMeasure) return;
+    if (middleButtonMeasure) event.preventDefault();
+    const interactionTool = rightButtonPan ? "pan" : middleButtonMeasure ? "measure" : activeTool;
     const screenPosition = getCanvasPosition(event);
     if (event.pointerType === "touch") {
       activeTouchPointersRef.current.set(event.pointerId, screenPosition);
@@ -221,16 +258,34 @@ export default function CanvasViewport({
 
     const projectPosition = toProjectPosition(screenPosition);
     const hitLabel = findLabelAtPoint(projectPosition);
+    const measurementMode = middleButtonMeasure ? "middle" : interactionTool === "measure" ? "tool" : null;
+    const existingPoints = measurementMode === "tool" && measurement?.active
+      ? measurement.points
+      : [];
+    const measurementStart = existingPoints[existingPoints.length - 1] ?? projectPosition;
     logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
     interactionRef.current = {
       pointerId: event.pointerId,
       tool: interactionTool,
       start: screenPosition,
       objectId: interactionTool === "select" ? hitLabel?.id ?? null : null,
-      origin: interactionTool === "select" && hitLabel ? hitLabel.position : null,
+      origin: interactionTool === "select" && hitLabel
+        ? hitLabel.position
+        : measurementMode ? measurementStart : null,
       cameraOrigin: camera,
       moved: false,
+      measurementMode,
+      measurementPointCount: existingPoints.length,
     };
+    if (measurementMode === "middle") {
+      setMeasurement({ points: [projectPosition], cursor: projectPosition, active: true });
+    } else if (measurementMode === "tool") {
+      setMeasurement({
+        points: existingPoints.length > 0 ? existingPoints : [projectPosition],
+        cursor: projectPosition,
+        active: true,
+      });
+    }
     if (interactionTool === "select" && hitLabel) onSelect(hitLabel.id);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -256,7 +311,17 @@ export default function CanvasViewport({
     }
 
     const interaction = interactionRef.current;
-    if (!interaction || interaction.pointerId !== event.pointerId) return;
+    if (!interaction) {
+      if (activeTool === "measure" && measurement?.active) {
+        setMeasurement({ ...measurement, cursor: toProjectPosition(position) });
+      }
+      return;
+    }
+    if (interaction.pointerId !== event.pointerId) return;
+    if (interaction.measurementMode && interaction.origin) {
+      setMeasurement((current) => current ? { ...current, cursor: toProjectPosition(position) } : current);
+      return;
+    }
     if (!interaction.moved && Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3) return;
     interaction.moved = true;
     if (interaction.tool === "pan" && interaction.cameraOrigin) {
@@ -294,6 +359,35 @@ export default function CanvasViewport({
     logPointerHitDetection("pointerup:commit", interaction.tool, toProjectPosition(position), interaction.objectId, (event.target as HTMLElement).tagName);
     interactionRef.current = null;
 
+    if (interaction.measurementMode && interaction.origin) {
+      const end = toProjectPosition(position);
+      const canvasDistance = Math.hypot(end.x - interaction.origin.x, end.y - interaction.origin.y);
+      if (interaction.measurementMode === "middle") {
+        setMeasurement(canvasDistance < measurementEpsilon ? null : {
+          points: [interaction.origin, end],
+          cursor: end,
+          active: false,
+        });
+      } else {
+        setMeasurement((current) => {
+          const points = current?.active ? current.points : [interaction.origin!];
+          const lastPoint = points[points.length - 1];
+          const segmentLength = lastPoint ? Math.hypot(end.x - lastPoint.x, end.y - lastPoint.y) : 0;
+          if (segmentLength < measurementEpsilon) {
+            if (interaction.measurementPointCount === 0 && !interaction.moved) {
+              return { points, cursor: interaction.origin!, active: true };
+            }
+            return { points, cursor: lastPoint ?? interaction.origin!, active: false };
+          }
+          const nextPoints = [...points, end];
+          return { points: nextPoints, cursor: end, active: true };
+        });
+      }
+      setIsPanning(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
     if (interaction.tool === "pan" && interaction.cameraOrigin && interaction.moved) {
       onCameraChange({
         ...interaction.cameraOrigin,
@@ -328,10 +422,15 @@ export default function CanvasViewport({
     logPointerHitDetection("pointercancel", activeTool, getCanvasPosition(event), interactionRef.current?.objectId ?? null, (event.target as HTMLElement).tagName);
     const interaction = interactionRef.current;
     interactionRef.current = null;
+    if (interaction?.measurementMode) setMeasurement(null);
     if (interaction?.tool === "pan" && interaction.cameraOrigin) onCameraChange(interaction.cameraOrigin);
     setDragPreview(null);
     setIsPanning(false);
   }
+
+  const measurementSegments = measurement ? getMeasurementSegments(measurement) : [];
+  const measurementLabelSegment = measurementSegments[measurementSegments.length - 1]
+    ?? (measurement ? { start: measurement.points[0] ?? measurement.cursor, end: measurement.cursor } : null);
 
   return (
     <div
@@ -339,12 +438,13 @@ export default function CanvasViewport({
       ref={containerRef}
       data-canvas-host
       role="group"
-      aria-label={`Map canvas${labelDescriptions.length ? `, labels: ${labelDescriptions.join(", ")}` : ""}`}
+      aria-label={`Map canvas${labelDescriptions.length ? `, labels: ${labelDescriptions.join(", ")}` : ""}${measurement ? `, measurement: ${getMeasurementText(measurement)}` : ""}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onContextMenu={(event) => event.preventDefault()}
+      onAuxClick={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
         if (activeTool !== "select") return;
         const bounds = event.currentTarget.getBoundingClientRect();
@@ -430,6 +530,37 @@ export default function CanvasViewport({
                 </Group>
               );
               })}
+              {measurement && (
+                <Group listening={false}>
+                  {measurementSegments.map((segment, index) => (
+                    <Line
+                      key={`measurement-segment-${index}`}
+                      points={[segment.start.x, segment.start.y, segment.end.x, segment.end.y]}
+                      stroke="#477562"
+                      strokeWidth={2 / camera.scale}
+                      dash={[6 / camera.scale, 4 / camera.scale]}
+                    />
+                  ))}
+                  {measurement.points.map((point, index) => (
+                    <Circle key={`measurement-point-${index}`} x={point.x} y={point.y} radius={4 / camera.scale} fill="#477562" />
+                  ))}
+                  {measurement.active && (
+                    <Circle x={measurement.cursor.x} y={measurement.cursor.y} radius={4 / camera.scale} fill="#477562" />
+                  )}
+                  {measurementLabelSegment && (
+                    <Text
+                      x={(measurementLabelSegment.start.x + measurementLabelSegment.end.x) / 2 - 80 / camera.scale}
+                      y={(measurementLabelSegment.start.y + measurementLabelSegment.end.y) / 2 - 22 / camera.scale}
+                      width={160 / camera.scale}
+                      text={getMeasurementText(measurement)}
+                      fontSize={12 / camera.scale}
+                      fontFamily="DM Mono"
+                      fill="#355f4c"
+                      align="center"
+                    />
+                  )}
+                </Group>
+              )}
             </Group>
           </Layer>
         </Stage>

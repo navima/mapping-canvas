@@ -306,3 +306,37 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
 });
+
+test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const scaleInput = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
+  await scaleInput.fill("2.5");
+  await scaleInput.press("Enter");
+  await expect(page.getByText("1 unit = 2.50 m")).toBeVisible();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+
+  await page.getByRole("button", { name: "Measure", exact: true }).click();
+  await canvas.click({ position: { x: 150, y: 200 } });
+  const sceneCanvas = canvas.locator("canvas").first();
+  const startingMeasurement = await sceneCanvas.screenshot();
+  await page.mouse.move(bounds!.x + 250, bounds!.y + 200);
+  const liveMeasurement = await sceneCanvas.screenshot();
+  expect(Buffer.compare(startingMeasurement, liveMeasurement)).not.toBe(0);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m/);
+  await canvas.click({ position: { x: 250, y: 200 } });
+  await page.mouse.move(bounds!.x + 250, bounds!.y + 240);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m/);
+  await canvas.click({ position: { x: 250, y: 240 } });
+  await canvas.click({ position: { x: 250, y: 240 } });
+  await page.mouse.move(bounds!.x + 350, bounds!.y + 340);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m/);
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.mouse.move(bounds!.x + 100, bounds!.y + 300);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(bounds!.x + 200, bounds!.y + 300);
+  await page.mouse.up({ button: "middle" });
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m/);
+});
