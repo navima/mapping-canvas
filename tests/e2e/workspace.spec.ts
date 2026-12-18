@@ -268,7 +268,10 @@ test("imports a dropped project font", async ({ page }) => {
 
 test("inherits label archetypes, resets overrides, and saves project settings", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Project settings" }).click();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await expect(page.getByRole("spinbutton", { name: "Default label font size" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await page.getByRole("button", { name: "Label archetypes" }).click();
   const defaultSize = page.getByRole("spinbutton", { name: "Default label font size" });
   await defaultSize.fill("20");
   await defaultSize.blur();
@@ -282,6 +285,10 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await defaultSize.blur();
   await expect(labelSize).toHaveValue("22");
 
+  await expect(page.getByRole("complementary", { name: "Label archetypes" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Close label archetypes" }).click();
+  await expect(page.getByRole("complementary", { name: "Label archetypes" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Label archetypes" }).click();
   await page.getByRole("button", { name: "Add label archetype" }).click();
   await expect(page.getByRole("combobox", { name: "Archetype 1 parent archetype" }).locator("option:checked")).toHaveText("Project default");
   await page.getByRole("spinbutton", { name: "Archetype 1 font size" }).fill("28");
@@ -317,7 +324,7 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
 
 test("deletes label archetypes and restores their references with undo", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Project settings" }).click();
+  await page.getByRole("button", { name: "Label archetypes" }).click();
   await page.getByRole("button", { name: "Add label archetype" }).click();
   await page.getByRole("button", { name: "Add label archetype" }).click();
   await page.getByRole("combobox", { name: "Archetype 2 parent archetype" }).selectOption({ label: "Archetype 1" });
