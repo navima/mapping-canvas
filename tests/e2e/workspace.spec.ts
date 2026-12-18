@@ -224,6 +224,24 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Old Harbor");
 });
 
+test("object outliner scrolls with a thin scrollbar when full", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  for (let index = 0; index < 12; index += 1) {
+    await canvas.click({ position: { x: 300, y: 200 } });
+  }
+
+  const objectList = page.locator(".object-groups");
+  await expect(page.getByText("12 objects | 1 layer")).toBeVisible();
+  const scrollbar = await objectList.evaluate((element) => ({
+    overflows: element.scrollHeight > element.clientHeight,
+    color: getComputedStyle(element).scrollbarColor,
+  }));
+  expect(scrollbar.overflows).toBe(true);
+  expect(scrollbar.color).toContain("83, 102, 91");
+});
+
 test("pans the canvas without changing project coordinates", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

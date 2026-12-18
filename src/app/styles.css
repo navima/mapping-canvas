@@ -77,7 +77,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .layer-visible { width: 6px; height: 6px; border-radius: 50%; background: #9dc96b; }
 .objects-section { flex: 1 1 180px; min-height: 105px; display: flex; flex-direction: column; padding-top: 11px; padding-bottom: 10px; overflow: hidden; border-bottom: 1px solid var(--shell-line); }
 .objects-section .panel-heading { flex: 0 0 26px; margin-bottom: 7px; }
-.object-groups { min-height: 0; overflow-y: auto; }
+.object-groups {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #53665b #202b25;
+}
+.object-groups::-webkit-scrollbar { width: 8px; }
+.object-groups::-webkit-scrollbar-track { border-radius: 6px; background: #202b25; }
+.object-groups::-webkit-scrollbar-thumb { border: 2px solid #202b25; border-radius: 6px; background: #53665b; }
+.object-groups::-webkit-scrollbar-thumb:hover { background: #8c9f80; }
+@media (forced-colors: active) {
+  .object-groups { scrollbar-color: auto; }
+}
 .object-group + .object-group { margin-top: 8px; }
 .object-group-title { margin: 0 0 4px; padding-left: 4px; color: #78877d; font: 9px var(--mono); }
 .object-items { margin: 0; padding: 0; list-style: none; }
