@@ -286,6 +286,31 @@ test("saves and reopens a self-contained project file", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
   await expect(page.getByRole("status")).toContainText("Loaded Untitled map.maproj");
+
+  await page.getByRole("button", { name: "Harbor, label, Labels" }).click();
+  await page.getByRole("button", { name: "Delete selected object" }).click();
+  await expect(page.getByText("0 objects")).toBeVisible();
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "Dropped.MAPROJ", { type: "application/zip" }));
+    transfer.items.add(new File(["not an image"], "image.png", { type: "image/png" }));
+    element.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  }, Array.from(readFileSync(projectPath!)));
+
+  await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("Loaded Dropped.MAPROJ");
+  await expect(page.getByText("1 object", { exact: false })).toBeVisible();
+
+  await canvas.evaluate((element) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["invalid archive"], "invalid.maproj"));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.getByRole("status")).not.toContainText("Loaded Dropped.MAPROJ");
+  await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {

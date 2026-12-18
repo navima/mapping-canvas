@@ -462,6 +462,11 @@ export default function App() {
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
             onCameraChange={setCamera}
             onDropFiles={(files, position) => {
+              const projectFile = files.find((file) => /\.maproj$/i.test(file.name));
+              if (projectFile) {
+                void loadProject(projectFile);
+                return;
+              }
               const fontFiles = files.filter((file) => /\.(woff2?|ttf|otf)$/i.test(file.name));
               const imageFiles = files.filter(isSupportedImageFile);
               if (imageFiles.length > 0 || fontFiles.length === 0) void trackImageOperation(() => importDroppedImages(files, position));
