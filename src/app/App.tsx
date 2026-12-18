@@ -300,7 +300,7 @@ export default function App() {
   function updateObjectZOrder(objectId: string, rawValue: string): number | null {
     const value = Number(rawValue);
     const object = document.objects.find((item) => item.id === objectId);
-    if (!rawValue.trim() || !Number.isSafeInteger(value) || value < 0 || !object) return null;
+    if (!rawValue.trim() || !Number.isSafeInteger(value) || !object) return null;
     if (value !== object.zOrder) {
       execute({ type: "object.update", objectId, updates: { zOrder: value } });
     }
@@ -467,7 +467,7 @@ export default function App() {
               <label className="lock-property"><input type="checkbox" checked={selectedObject.locked ?? false} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { locked: event.currentTarget.checked } })} />Lock position</label>
             )}
             {selectedObject && (
-              <label className="property-field z-order-property"><span>Z-order</span><input key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" type="number" min="0" step="1" defaultValue={selectedObject.zOrder} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+              <label className="property-field z-order-property"><span>Z-order</span><input key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" type="number" step="1" defaultValue={selectedObject.zOrder} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
             )}
             {selectedLabel ? (
               <div className="properties-form">

@@ -30,6 +30,18 @@ describe("project document foundation", () => {
     expect(() => parseProjectDocument({ ...project, fonts: [font, font] })).toThrow("Duplicate font id");
   });
 
+  it("accepts negative integer z-order values", () => {
+    const project = createProject();
+    const label = {
+      id: "label-negative-z", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: -3, styleOverrides: {},
+      text: "Below baseline", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+
+    expect(parseProjectDocument({ ...project, objects: [label] }).objects[0].zOrder).toBe(-3);
+    expect(applyCommand(project, { type: "object.add", object: label }).objects[0].zOrder).toBe(-3);
+  });
+
   it("creates a valid empty project with one visible layer", () => {
     const project = createProject("Field notes");
 

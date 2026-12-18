@@ -16,7 +16,7 @@ const objectBaseSchema = z.object({
   layerId: z.string().min(1),
   position: pointSchema,
   rotation: z.number().finite(),
-  zOrder: z.number().int().nonnegative(),
+  zOrder: z.number().int(),
   locked: z.boolean().optional(),
   styleOverrides: styleOverridesSchema,
 });
