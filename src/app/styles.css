@@ -63,7 +63,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .canvas-welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 11px; color: #93a096; font-size: 13px; pointer-events: none; }
 .welcome-mark { display: grid; place-items: center; width: 39px; height: 39px; border: 1px solid #d9e0d6; border-radius: 50%; color: #8b9b8c; font-size: 23px; font-weight: 300; }
 .canvas-coordinate { position: absolute; right: 15px; bottom: 14px; color: #a1aaa1; font: 10px var(--mono); }
-.statusbar { height: 29px; flex: 0 0 29px; display: flex; align-items: center; justify-content: space-between; padding: 0 13px; border-top: 1px solid #3b3b3b; color: #a1aaa1; background: var(--canvas); font: 10px var(--mono); }
+.statusbar { width: fit-content; height: 29px; flex: 0 0 29px; align-self: flex-start; display: flex; align-items: center; justify-content: flex-start; padding: 0 13px; border-top: 1px solid #3b3b3b; border-right: 1px solid #3b3b3b; color: #a1aaa1; background: var(--canvas); font: 10px var(--mono); }
 .statusbar > span:first-child { display: flex; align-items: center; gap: 7px; }
 .status-led { width: 6px; height: 6px; }
 .image-throbber { width: 11px; height: 11px; flex: 0 0 11px; border: 2px solid #c5d3c4; border-top-color: #52774a; border-radius: 50%; animation: image-throbber-spin 0.8s linear infinite; }
@@ -74,7 +74,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .image-progress-indicator { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--accent); animation: image-progress-slide 1.2s ease-in-out infinite alternate; }
 @keyframes image-progress-slide { from { transform: translateX(0); } to { transform: translateX(150%); } }
 @media (prefers-reduced-motion: reduce) { .image-throbber { animation-duration: 2s; } .image-progress-indicator { animation-duration: 3s; } }
-.status-separator { padding: 0 5px; color: #727872; }
 .inspector { width: 254px; flex: 0 0 254px; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--shell-line); background: var(--shell); }
 .panel-section { padding: 0 13px; }
 .layers-section { padding-top: 14px; padding-bottom: 13px; border-bottom: 1px solid var(--shell-line); }

@@ -621,7 +621,6 @@ export default function App() {
           )}
           <footer className="statusbar">
             <span role="status" aria-live="polite">{pendingImageOperations > 0 ? <><span className="image-throbber" aria-hidden="true" />Processing images...</> : <><span className="status-led" aria-hidden="true" />{imageImportStatus ?? "Ready"}</>}</span>
-            <span>{document.objects.length} {document.objects.length === 1 ? "object" : "objects"} <span className="status-separator">|</span> {document.layers.length} {document.layers.length === 1 ? "layer" : "layers"}</span>
           </footer>
         </section>
 
