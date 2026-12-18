@@ -544,14 +544,25 @@ test("edits project scale and measures from tool clicks and middle-button drags"
   await page.mouse.move(bounds!.x + 250, bounds!.y + 200);
   const liveMeasurement = await sceneCanvas.screenshot();
   expect(Buffer.compare(startingMeasurement, liveMeasurement)).not.toBe(0);
-  await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m/);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m, segments: 250\.00 m/);
+  const firstSegmentLabel = await sceneCanvas.evaluate((element) => {
+    const context = (element as HTMLCanvasElement).getContext("2d");
+    if (!context) throw new Error("Canvas context unavailable");
+    return Array.from(context.getImageData(120, 176, 150, 18).data);
+  });
   await canvas.click({ position: { x: 250, y: 200 } });
   await page.mouse.move(bounds!.x + 250, bounds!.y + 240);
-  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m/);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m, segments: 250\.00 m, 100\.00 m/);
+  const retainedSegmentLabel = await sceneCanvas.evaluate((element) => {
+    const context = (element as HTMLCanvasElement).getContext("2d");
+    if (!context) throw new Error("Canvas context unavailable");
+    return Array.from(context.getImageData(120, 176, 150, 18).data);
+  });
+  expect(retainedSegmentLabel).toEqual(firstSegmentLabel);
   await canvas.click({ position: { x: 250, y: 240 } });
   await canvas.click({ position: { x: 250, y: 240 } });
   await page.mouse.move(bounds!.x + 350, bounds!.y + 340);
-  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m/);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 350\.00 m, segments: 250\.00 m, 100\.00 m/);
 
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.mouse.move(bounds!.x + 100, bounds!.y + 300);
@@ -559,4 +570,50 @@ test("edits project scale and measures from tool clicks and middle-button drags"
   await page.mouse.move(bounds!.x + 200, bounds!.y + 300);
   await page.mouse.up({ button: "middle" });
   await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m/);
+});
+
+test("measurement remains visible against contrasting backgrounds", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.getByRole("button", { name: "Measure", exact: true }).click();
+  await canvas.click({ position: { x: 150, y: 200 } });
+  await page.mouse.move(bounds!.x + 250, bounds!.y + 200);
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 100\.0 canvas units/);
+
+  const visiblePixels = await canvas.locator("canvas").first().evaluate((element) => {
+    const source = element as HTMLCanvasElement;
+    const backgrounds = ["#477562", "#ffffff", "#000000"];
+    const regions = [
+      { x: 170, y: 197, width: 20, height: 6 },
+      { x: 144, y: 194, width: 12, height: 12 },
+      { x: 160, y: 176, width: 80, height: 18 },
+    ];
+    return backgrounds.map((background) => {
+      const composite = document.createElement("canvas");
+      composite.width = source.width;
+      composite.height = source.height;
+      const context = composite.getContext("2d");
+      if (!context) throw new Error("Canvas context unavailable");
+      context.fillStyle = background;
+      context.fillRect(0, 0, composite.width, composite.height);
+      context.drawImage(source, 0, 0);
+      const backgroundPixel = context.getImageData(1, 1, 1, 1).data;
+      return regions.map((region) => {
+        const pixels = context.getImageData(region.x, region.y, region.width, region.height).data;
+        let count = 0;
+        for (let index = 0; index < pixels.length; index += 4) {
+          const difference = Math.abs(pixels[index] - backgroundPixel[0])
+            + Math.abs(pixels[index + 1] - backgroundPixel[1])
+            + Math.abs(pixels[index + 2] - backgroundPixel[2]);
+          if (difference > 150) count += 1;
+        }
+        return count;
+      });
+    });
+  });
+  for (const regions of visiblePixels) {
+    for (const count of regions) expect(count).toBeGreaterThan(10);
+  }
 });

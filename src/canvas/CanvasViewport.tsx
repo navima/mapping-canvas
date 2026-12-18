@@ -75,11 +75,8 @@ function getMeasurementSegments(measurement: Measurement) {
   return segments;
 }
 
-function getMeasurementCanvasDistance(measurement: Measurement): number {
-  return getMeasurementSegments(measurement).reduce(
-    (total, segment) => total + Math.hypot(segment.end.x - segment.start.x, segment.end.y - segment.start.y),
-    0,
-  );
+function getSegmentDistance(segment: { start: Point; end: Point }): number {
+  return Math.hypot(segment.end.x - segment.start.x, segment.end.y - segment.start.y);
 }
 
 type CanvasViewportProps = {
@@ -194,8 +191,7 @@ export default function CanvasViewport({
     return Math.hypot(second.x - first.x, second.y - first.y);
   }
 
-  function getMeasurementText(value: Measurement): string {
-    const canvasDistance = getMeasurementCanvasDistance(value);
+  function formatDistance(canvasDistance: number): string {
     if (!document.scale) return `${canvasDistance.toFixed(1)} canvas units`;
     const meters = canvasDistance * document.scale.meters / document.scale.canvasDistance;
     return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters.toFixed(2)} m`;
@@ -442,8 +438,8 @@ export default function CanvasViewport({
   }
 
   const measurementSegments = measurement ? getMeasurementSegments(measurement) : [];
-  const measurementLabelSegment = measurementSegments[measurementSegments.length - 1]
-    ?? (measurement ? { start: measurement.points[0] ?? measurement.cursor, end: measurement.cursor } : null);
+  const measurementTotal = formatDistance(measurementSegments.reduce((total, segment) => total + getSegmentDistance(segment), 0));
+  const measurementEnd = measurementSegments[measurementSegments.length - 1]?.end ?? measurement?.cursor;
 
   return (
     <div
@@ -451,7 +447,7 @@ export default function CanvasViewport({
       ref={containerRef}
       data-canvas-host
       role="group"
-      aria-label={`Map canvas${labelDescriptions.length ? `, labels: ${labelDescriptions.join(", ")}` : ""}${measurement ? `, measurement: ${getMeasurementText(measurement)}` : ""}`}
+      aria-label={`Map canvas${labelDescriptions.length ? `, labels: ${labelDescriptions.join(", ")}` : ""}${measurement ? `, measurement: ${measurementTotal}${measurementSegments.length ? `, segments: ${measurementSegments.map((segment) => formatDistance(getSegmentDistance(segment))).join(", ")}` : ""}` : ""}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -572,30 +568,64 @@ export default function CanvasViewport({
               {measurement && (
                 <Group listening={false}>
                   {measurementSegments.map((segment, index) => (
-                    <Line
-                      key={`measurement-segment-${index}`}
-                      points={[segment.start.x, segment.start.y, segment.end.x, segment.end.y]}
-                      stroke="#477562"
-                      strokeWidth={2 / camera.scale}
-                      dash={[6 / camera.scale, 4 / camera.scale]}
+                    <Group key={`measurement-segment-${index}`}>
+                      <Line
+                        points={[segment.start.x, segment.start.y, segment.end.x, segment.end.y]}
+                        stroke="#18211d"
+                        strokeWidth={6 / camera.scale}
+                      />
+                      <Line
+                        points={[segment.start.x, segment.start.y, segment.end.x, segment.end.y]}
+                        stroke="#ffffff"
+                        strokeWidth={4 / camera.scale}
+                      />
+                      <Line
+                        points={[segment.start.x, segment.start.y, segment.end.x, segment.end.y]}
+                        stroke="#477562"
+                        strokeWidth={2 / camera.scale}
+                        dash={[6 / camera.scale, 4 / camera.scale]}
+                      />
+                    </Group>
+                  ))}
+                  {measurementSegments.map((segment, index) => (
+                    <Text
+                      key={`measurement-distance-${index}`}
+                      x={(segment.start.x + segment.end.x) / 2 - 80 / camera.scale}
+                      y={(segment.start.y + segment.end.y) / 2 - 22 / camera.scale}
+                      width={160 / camera.scale}
+                      text={formatDistance(getSegmentDistance(segment))}
+                      fontSize={12 / camera.scale}
+                      fontFamily="DM Mono"
+                      fill="#18211d"
+                      stroke="#ffffff"
+                      strokeWidth={4 / camera.scale}
+                      fillAfterStrokeEnabled
+                      align="center"
                     />
                   ))}
                   {measurement.points.map((point, index) => (
-                    <Circle key={`measurement-point-${index}`} x={point.x} y={point.y} radius={4 / camera.scale} fill="#477562" />
+                    <Group key={`measurement-point-${index}`} x={point.x} y={point.y}>
+                      <Circle radius={6 / camera.scale} fill="#18211d" />
+                      <Circle radius={4 / camera.scale} fill="#477562" stroke="#ffffff" strokeWidth={2 / camera.scale} />
+                    </Group>
                   ))}
                   {measurement.active && (
-                    <Circle x={measurement.cursor.x} y={measurement.cursor.y} radius={4 / camera.scale} fill="#477562" />
+                    <Group x={measurement.cursor.x} y={measurement.cursor.y}>
+                      <Circle radius={6 / camera.scale} fill="#18211d" />
+                      <Circle radius={4 / camera.scale} fill="#477562" stroke="#ffffff" strokeWidth={2 / camera.scale} />
+                    </Group>
                   )}
-                  {measurementLabelSegment && (
+                  {measurementEnd && (
                     <Text
-                      x={(measurementLabelSegment.start.x + measurementLabelSegment.end.x) / 2 - 80 / camera.scale}
-                      y={(measurementLabelSegment.start.y + measurementLabelSegment.end.y) / 2 - 22 / camera.scale}
-                      width={160 / camera.scale}
-                      text={getMeasurementText(measurement)}
+                      x={measurementEnd.x + 10 / camera.scale}
+                      y={measurementEnd.y + 10 / camera.scale}
+                      text={`Total: ${measurementTotal}`}
                       fontSize={12 / camera.scale}
                       fontFamily="DM Mono"
-                      fill="#355f4c"
-                      align="center"
+                      fill="#18211d"
+                      stroke="#ffffff"
+                      strokeWidth={4 / camera.scale}
+                      fillAfterStrokeEnabled
                     />
                   )}
                 </Group>
