@@ -42,11 +42,14 @@ describe("project document foundation", () => {
     expect(applyCommand(project, { type: "object.add", object: label }).objects[0].zOrder).toBe(-3);
   });
 
-  it("creates a valid empty project with one visible layer", () => {
+  it("creates a valid empty project with labels above images", () => {
     const project = createProject("Field notes");
 
     expect(parseProjectDocument(project)).toEqual(project);
-    expect(project.layers).toHaveLength(1);
+    expect(project.layers.map(({ name, visible }) => ({ name, visible }))).toEqual([
+      { name: "Images", visible: true },
+      { name: "Labels", visible: true },
+    ]);
     expect(project.objects).toEqual([]);
   });
 
@@ -67,6 +70,7 @@ describe("project document foundation", () => {
     };
 
     expect(() => applyCommand(project, { type: "object.add", object })).toThrow();
+    expect(() => parseProjectDocument({ ...project, layers: [project.layers[0], project.layers[0]] })).toThrow("Duplicate layer id");
   });
 
   it("defaults missing label alignment in older project data", () => {

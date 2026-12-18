@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -22,6 +22,7 @@ function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
 export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
   const { document } = state;
+  const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
@@ -92,7 +93,7 @@ export default function App() {
   }
 
   function createLabel(position: Point) {
-    const layer = document.layers[document.layers.length - 1];
+    const layer = document.layers.find((item) => item.id === defaultLayers.current.label) ?? document.layers[document.layers.length - 1];
     const topZOrder = document.objects
       .filter((object) => object.layerId === layer.id)
       .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
@@ -160,7 +161,7 @@ export default function App() {
       return;
     }
 
-    const layer = document.layers[document.layers.length - 1];
+    const layer = document.layers.find((item) => item.id === defaultLayers.current.image) ?? document.layers[0];
     const topZOrder = document.objects
       .filter((object) => object.layerId === layer.id)
       .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
@@ -417,13 +418,18 @@ export default function App() {
           <section className="panel-section layers-section">
             <div className="panel-heading">
               <div className="panel-title"><Layers3 size={15} /><h2>Layers</h2><span className="count-badge">{document.layers.length}</span></div>
-              <button className="small-icon-button" type="button" title="Add layer" aria-label="Add layer" disabled><Plus size={16} /></button>
+              <button className="small-icon-button" type="button" title="Add layer" aria-label="Add layer" onClick={() => execute({ type: "layer.add", layer: { id: crypto.randomUUID(), name: `Layer ${document.layers.length + 1}`, visible: true } })}><Plus size={16} /></button>
             </div>
-            {document.layers.map((layer) => (
-              <button className="layer-row" type="button" aria-pressed="true" key={layer.id}>
-                <span className="layer-grip" aria-hidden="true"><GripVertical size={13} /></span><span className="layer-swatch" /><span className="layer-name">{layer.name}</span><span className={`layer-visible ${layer.visible ? "" : "is-hidden"}`} />
-              </button>
-            ))}
+            <div className="layer-list">
+              {[...document.layers].reverse().map((layer, index) => (
+                <div className="layer-row" key={layer.id}>
+                  <input className="layer-name" aria-label={`Rename ${layer.name}`} key={`${layer.id}-${layer.name}`} defaultValue={layer.name} onBlur={(event) => { const name = event.currentTarget.value.trim(); if (name && name !== layer.name) execute({ type: "layer.update", layerId: layer.id, updates: { name } }); else event.currentTarget.value = layer.name; }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+                  <button className="small-icon-button" type="button" title={`Move ${layer.name} up`} aria-label={`Move ${layer.name} up`} disabled={index === 0} onClick={() => execute({ type: "layer.move", layerId: layer.id, direction: "up" })}><ArrowUp size={14} /></button>
+                  <button className="small-icon-button" type="button" title={`Move ${layer.name} down`} aria-label={`Move ${layer.name} down`} disabled={index === document.layers.length - 1} onClick={() => execute({ type: "layer.move", layerId: layer.id, direction: "down" })}><ArrowDown size={14} /></button>
+                  <button className="small-icon-button" type="button" title={`${layer.visible ? "Hide" : "Show"} ${layer.name}`} aria-label={`${layer.visible ? "Hide" : "Show"} ${layer.name}`} onClick={() => execute({ type: "layer.update", layerId: layer.id, updates: { visible: !layer.visible } })}>{layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}</button>
+                </div>
+              ))}
+            </div>
           </section>
           <section className="panel-section objects-section" aria-labelledby="objects-heading">
             <div className="panel-heading">
@@ -465,6 +471,9 @@ export default function App() {
             <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div></div>
             {selectedObject && (
               <label className="lock-property"><input type="checkbox" checked={selectedObject.locked ?? false} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { locked: event.currentTarget.checked } })} />Lock position</label>
+            )}
+            {selectedObject && (
+              <label className="property-field z-order-property"><span>Layer</span><select aria-label="Object layer" value={selectedObject.layerId} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { layerId: event.currentTarget.value } })}>{[...document.layers].reverse().map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</select></label>
             )}
             {selectedObject && (
               <label className="property-field z-order-property"><span>Z-order</span><input key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" type="number" step="1" defaultValue={selectedObject.zOrder} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
@@ -523,13 +532,13 @@ export default function App() {
                 <button className="replace-image" type="button" onClick={() => replacementInputRef.current?.click()}><ImagePlus size={14} />Replace image</button>
                 <button className="delete-object" type="button" aria-label="Delete selected image" onClick={() => { execute({ type: "object.remove", objectId: selectedImage.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete image</button>
               </div>
-            ) : (
+            ) : !selectedObject ? (
               <div className="empty-properties">
                 <span className="empty-ring"><MousePointer2 size={16} /></span>
                 <strong>Nothing selected</strong>
                 <span>Select an object to inspect its properties.</span>
               </div>
-            )}
+            ) : null}
           </section>
           {isProjectSettingsOpen && <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
             <div className="panel-heading">

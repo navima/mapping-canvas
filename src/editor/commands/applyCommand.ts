@@ -1,6 +1,7 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelBackground, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelBackground, type LabelFont, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
+  layerId?: string;
   position?: Point;
   rotation?: number;
   zOrder?: number;
@@ -23,6 +24,9 @@ export type CanvasObjectUpdates = {
 };
 
 export type EditorCommand =
+  | { type: "layer.add"; layer: Layer }
+  | { type: "layer.update"; layerId: string; updates: Partial<Pick<Layer, "name" | "visible">> }
+  | { type: "layer.move"; layerId: string; direction: "up" | "down" }
   | { type: "object.add"; object: CanvasObject }
   | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
@@ -33,6 +37,25 @@ export type EditorCommand =
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "layer.add") {
+    if (document.layers.some((layer) => layer.id === command.layer.id)) throw new Error(`Layer already exists: ${command.layer.id}`);
+    return parseProjectDocument({ ...document, layers: [...document.layers, command.layer] });
+  }
+
+  if (command.type === "layer.update" || command.type === "layer.move") {
+    const index = document.layers.findIndex((layer) => layer.id === command.layerId);
+    if (index === -1) throw new Error(`Unknown layer: ${command.layerId}`);
+    const layers = [...document.layers];
+    if (command.type === "layer.update") {
+      layers[index] = { ...layers[index], ...command.updates };
+    } else {
+      const target = index + (command.direction === "up" ? 1 : -1);
+      if (target < 0 || target >= layers.length) return document;
+      [layers[index], layers[target]] = [layers[target], layers[index]];
+    }
+    return parseProjectDocument({ ...document, layers });
+  }
+
   if (command.type === "label-background.add") {
     const object = document.objects.find((item) => item.id === command.objectId);
     if (!object || object.type !== "label") throw new Error(`Unknown label: ${command.objectId}`);

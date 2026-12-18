@@ -5,6 +5,18 @@ import { createProject } from "../editor/model/createProject";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
+  it("round-trips layer order, visibility, and object membership", async () => {
+    const project = createProject();
+    const layers = [{ ...project.layers[1], visible: false }, project.layers[0]];
+    const document = { ...project, layers, objects: [{
+      id: "label-1", type: "label" as const, layerId: layers[1].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 10, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    }] };
+
+    await expect(readProjectArchive(await writeProjectArchive(document))).resolves.toEqual(document);
+  });
+
   it("round-trips reusable label background assets", async () => {
     const project = createProject();
     const asset = { id: "tile-1", mediaType: "image/webp" as const, width: 8, height: 8, labelBackgroundName: "Tile.png" };

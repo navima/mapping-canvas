@@ -80,11 +80,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .panel-title h2 { margin: 0; color: #dbe3dc; font-size: 11px; font-weight: 600; }
 .count-badge { margin-left: 1px; color: #849188; font: 10px var(--mono); }
 .small-icon-button { width: 25px; height: 25px; border-radius: 4px; }
-.layer-row { width: 100%; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 8px; color: #d5ded6; border: 1px solid #465b45; border-radius: 5px; background: #2a382d; text-align: left; cursor: pointer; }
-.layer-grip { color: #819087; font-size: 14px; }
-.layer-swatch { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
-.layer-name { flex: 1; font-size: 11px; }
-.layer-visible { width: 6px; height: 6px; border-radius: 50%; background: #9dc96b; }
+.layer-list { max-height: 170px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #53665b #202b25; }
+.layer-row { width: 100%; min-height: 34px; display: flex; align-items: center; gap: 2px; padding: 2px 3px; color: #d5ded6; border-bottom: 1px solid #34423a; }
+.layer-name { min-width: 0; flex: 1; padding: 5px; color: inherit; border: 1px solid transparent; border-radius: 4px; background: transparent; font: 11px "DM Sans", sans-serif; }
+.layer-name:focus { outline: none; border-color: #839d5c; background: #202b25; }
+.layer-row .small-icon-button { flex: 0 0 25px; }
 .objects-section { flex: 1 1 180px; min-height: 105px; display: flex; flex-direction: column; padding-top: 11px; padding-bottom: 10px; overflow: hidden; border-bottom: 1px solid var(--shell-line); }
 .objects-section .panel-heading { flex: 0 0 26px; margin-bottom: 7px; }
 .object-groups {

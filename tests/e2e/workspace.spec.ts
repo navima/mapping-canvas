@@ -1,6 +1,61 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+test("manages layers and renders and selects objects in layer order", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("combobox", { name: "Label background" }).selectOption({ label: "Papyrus scroll" });
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 100;
+    image.height = 60;
+    const context = image.getContext("2d")!;
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, image.width, image.height);
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 210, clientY: bounds.top + 160 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const layer = page.getByRole("combobox", { name: "Object layer" });
+  await expect(layer.locator("option:checked")).toHaveText("Images");
+  await page.getByRole("spinbutton", { name: "Z-order" }).fill("100");
+  await page.getByRole("spinbutton", { name: "Z-order" }).blur();
+  await page.getByRole("button", { name: "New label, label, Labels" }).click();
+  await page.getByRole("spinbutton", { name: "Z-order" }).fill("-100");
+  await page.getByRole("spinbutton", { name: "Z-order" }).blur();
+  const scene = canvas.locator("canvas").first();
+  const pixel = () => scene.evaluate((element) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(215, 167, 1, 1).data).slice(0, 3));
+  await expect.poll(pixel).not.toEqual([255, 0, 0]);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 225, y: 175 } });
+  await expect(layer.locator("option:checked")).toHaveText("Labels");
+  await page.getByRole("button", { name: "Move Images up" }).click();
+  await expect.poll(pixel).toEqual([255, 0, 0]);
+  await canvas.click({ position: { x: 225, y: 175 } });
+  await expect(layer.locator("option:checked")).toHaveText("Images");
+  await page.getByRole("button", { name: "Hide Images" }).click();
+  await expect.poll(pixel).not.toEqual([255, 0, 0]);
+  await page.getByRole("button", { name: "Show Images" }).click();
+  await page.getByRole("button", { name: "Add layer" }).click();
+  const rename = page.getByRole("textbox", { name: "Rename Layer 3" });
+  await rename.fill("Annotations");
+  await rename.blur();
+  await layer.selectOption({ label: "Annotations" });
+  await expect(page.getByRole("button", { name: "Image 1, image, Annotations" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(layer.locator("option:checked")).toHaveText("Images");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(layer.locator("option:checked")).toHaveText("Annotations");
+});
+
 test("tiles label backgrounds and reuses dropped images", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -279,9 +334,9 @@ test("creates and edits a label with undo and redo", async ({ page }) => {
   await expect(zOrder).toHaveValue("3");
 
   await page.keyboard.press("Delete");
-  await expect(page.getByText("0 objects | 1 layer")).toBeVisible();
+  await expect(page.getByText("0 objects | 2 layers")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
 });
 
 test("selects either label when multiple labels are on the canvas", async ({ page }) => {
@@ -313,7 +368,7 @@ test("adds and selects labels when their hit boxes overlap", async ({ page }) =>
   await page.getByRole("button", { name: "Add label" }).click();
   await canvasHost.click({ position: { x: 180, y: 140 } });
   await canvasHost.click({ position: { x: 185, y: 145 } });
-  await expect(page.getByText("2 objects | 1 layer")).toBeVisible();
+  await expect(page.getByText("2 objects | 2 layers")).toBeVisible();
 
   await page.getByRole("button", { name: "Select", exact: true }).click();
   const positionX = page.getByRole("spinbutton", { name: "Position X" });
@@ -497,8 +552,8 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await labelInput.fill("Old Harbor");
   await labelInput.blur();
 
-  const firstObject = page.getByRole("button", { name: "North Shore, label, Layer 1" });
-  const secondObject = page.getByRole("button", { name: "Old Harbor, label, Layer 1" });
+  const firstObject = page.getByRole("button", { name: "North Shore, label, Labels" });
+  const secondObject = page.getByRole("button", { name: "Old Harbor, label, Labels" });
   await expect(firstObject).toBeVisible();
   await expect(secondObject).toHaveAttribute("aria-pressed", "true");
 
@@ -547,15 +602,15 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   }, { bytes: pngBytes, left: bounds!.x, top: bounds!.y });
 
   await expect(page.getByText("Added 2 images")).toBeVisible();
-  const imageRows = page.getByRole("button", { name: /Image [12], image, Layer 1/ });
+  const imageRows = page.getByRole("button", { name: /Image [12], image, Images/ });
   await expect(imageRows).toHaveCount(2);
-  const imageRow = page.getByRole("button", { name: "Image 1, image, Layer 1" });
+  const imageRow = page.getByRole("button", { name: "Image 1, image, Images" });
   await expect(imageRow).toBeVisible();
   await imageRow.click();
   await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("48");
   await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("32");
 
-  await page.getByRole("button", { name: "Anchor, label, Layer 1" }).click();
+  await page.getByRole("button", { name: "Anchor, label, Labels" }).click();
   const afterDrop = await canvas.screenshot();
   expect(Buffer.compare(beforeDrop, afterDrop)).not.toBe(0);
 });
@@ -603,7 +658,7 @@ test("replaces an image in place and supports undo and redo", async ({ page }) =
   await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("80");
   await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("60");
   await expect(page.getByRole("spinbutton", { name: "Image rotation" })).toHaveValue("15");
-  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
   await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
   const replaced = await scene.screenshot();
   await page.getByRole("button", { name: "Undo" }).click();
@@ -677,7 +732,7 @@ test("shows image processing until imports and replacements finish or fail", asy
   await page.getByLabel("Choose replacement image").setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from(pngBytes) });
   await expect.poll(gateCount).toBe(3);
   await release(1);
-  await expect(page.getByText("2 objects | 1 layer")).toBeVisible();
+  await expect(page.getByText("2 objects | 2 layers")).toBeVisible();
   await expect(status).toHaveText("Processing images...");
   await expect(progress).toBeVisible();
   await release(2);
@@ -702,7 +757,7 @@ test("object outliner scrolls with a thin scrollbar when full", async ({ page })
   }
 
   const objectList = page.locator(".object-groups");
-  await expect(page.getByText("12 objects | 1 layer")).toBeVisible();
+  await expect(page.getByText("12 objects | 2 layers")).toBeVisible();
   const scrollbar = await objectList.evaluate((element) => ({
     overflows: element.scrollHeight > element.clientHeight,
     color: getComputedStyle(element).scrollbarColor,
@@ -753,7 +808,7 @@ test("right-button drag pans while Add Label remains active", async ({ page }) =
   await page.mouse.up({ button: "right" });
 
   await expect(addLabel).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 250, y: 185 } });
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
@@ -809,7 +864,7 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
       if (delta < 0) await expect.poll(async () => (await outline())!.scale).toBeGreaterThan(1);
       else await expect.poll(async () => (await outline())!.scale).toBeLessThan(1);
     }
-    for (const [name, cornerRadius] of [["New label, label, Layer 1", 2], ["Image 1, image, Layer 1", 0]] as const) {
+    for (const [name, cornerRadius] of [["New label, label, Labels", 2], ["Image 1, image, Images", 0]] as const) {
       await page.getByRole("button", { name }).click();
       await expect.poll(async () => {
         const result = await outline();

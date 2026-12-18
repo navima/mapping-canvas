@@ -5,7 +5,10 @@ export function createProject(name = "Untitled map"): ProjectDocument {
     schemaVersion: 1,
     id: crypto.randomUUID(),
     name,
-    layers: [{ id: crypto.randomUUID(), name: "Layer 1", visible: true }],
+    layers: [
+      { id: crypto.randomUUID(), name: "Images", visible: true },
+      { id: crypto.randomUUID(), name: "Labels", visible: true },
+    ],
     objects: [],
     assets: [],
     styles: {

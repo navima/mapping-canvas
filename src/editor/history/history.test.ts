@@ -3,6 +3,28 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("undoes layer creation, edits, ordering, and object membership", () => {
+    const project = createProject();
+    const label = {
+      id: "label-1", type: "label" as const, layerId: project.layers[1].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 3, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+    const initial = createEditorState({ ...project, objects: [label] });
+    const added = editorReducer(initial, { type: "execute", command: { type: "layer.add", layer: { id: "new-layer", name: "Notes", visible: true } } });
+    const renamed = editorReducer(added, { type: "execute", command: { type: "layer.update", layerId: "new-layer", updates: { name: "Details", visible: false } } });
+    const reordered = editorReducer(renamed, { type: "execute", command: { type: "layer.move", layerId: "new-layer", direction: "down" } });
+    const moved = editorReducer(reordered, { type: "execute", command: { type: "object.update", objectId: label.id, updates: { layerId: "new-layer" } } });
+
+    expect(moved.document.layers.map((layer) => layer.name)).toEqual(["Images", "Details", "Labels"]);
+    expect(moved.document.objects).toEqual([{ ...label, layerId: "new-layer" }]);
+    const undone = editorReducer(moved, { type: "undo" });
+    expect(undone.document).toEqual(reordered.document);
+    expect(editorReducer(undone, { type: "redo" }).document).toEqual(moved.document);
+    expect(editorReducer(editorReducer(editorReducer(undone, { type: "undo" }), { type: "undo" }), { type: "undo" }).document).toEqual(initial.document);
+    expect(() => editorReducer(moved, { type: "execute", command: { type: "object.update", objectId: label.id, updates: { layerId: "missing" } } })).toThrow("Unknown layer");
+  });
+
   it("undoes and redoes scale calibration", () => {
     const initial = createEditorState(createProject());
     const calibrated = editorReducer(initial, {

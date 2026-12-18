@@ -106,6 +106,10 @@ const projectDocumentSchema = z.object({
   const objectIds = new Set<string>();
   const fontIds = new Set<string>();
 
+  if (layerIds.size !== project.layers.length) {
+    context.addIssue({ code: "custom", message: "Duplicate layer id", path: ["layers"] });
+  }
+
   for (const [index, font] of (project.fonts ?? []).entries()) {
     if (fontIds.has(font.id) || assetIds.has(font.id)) {
       context.addIssue({ code: "custom", message: `Duplicate font id: ${font.id}`, path: ["fonts", index, "id"] });
