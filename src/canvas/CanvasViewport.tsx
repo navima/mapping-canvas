@@ -545,6 +545,7 @@ export default function CanvasViewport({
               const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
               const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
+              const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
 
               return (
                 <Group
@@ -586,15 +587,38 @@ export default function CanvasViewport({
                       listening={false}
                     />
                   )}
-                  <Text
-                    text={text}
-                    width={collider.width - 20}
-                    fontSize={style.fontSize}
-                    fontFamily={style.fontFamily}
-                    align={style.alignment}
-                    fill={style.color}
-                    listening={false}
-                  />
+                  {glowLayerCount > 0 && Array.from({ length: glowLayerCount }, (_, index) => {
+                    const layerStrength = Math.max(0, Math.min(1, style.glowStrength - index));
+                    return (
+                      <Text
+                        key={`glow-${index}`}
+                        text={text}
+                        width={collider.width - 20}
+                        fontSize={style.fontSize}
+                        fontFamily={style.fontFamily}
+                        align={style.alignment}
+                        fill={style.color}
+                        shadowEnabled
+                        shadowColor={style.glowColor}
+                        shadowBlur={style.glowBlur + style.glowSize}
+                        shadowOffsetX={0}
+                        shadowOffsetY={0}
+                        shadowOpacity={layerStrength}
+                        listening={false}
+                      />
+                    );
+                  })}
+                  {glowLayerCount === 0 && (
+                    <Text
+                      text={text}
+                      width={collider.width - 20}
+                      fontSize={style.fontSize}
+                      fontFamily={style.fontFamily}
+                      align={style.alignment}
+                      fill={style.color}
+                      listening={false}
+                    />
+                  )}
                 </Group>
               );
               })}

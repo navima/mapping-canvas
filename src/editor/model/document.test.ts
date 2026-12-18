@@ -112,7 +112,7 @@ describe("project document foundation", () => {
     const doc = parseProjectDocument({ ...project, labelArchetypes: archetypes, objects: [label] });
     const resolved = resolveLabelStyle(doc, doc.objects[0] as typeof label);
 
-    expect(resolved).toMatchObject({ fontSize: 24, fontFamily: "DM Sans", color: "#abcdef", alignment: "center", background: null });
+    expect(resolved).toMatchObject({ fontSize: 24, fontFamily: "DM Sans", color: "#abcdef", alignment: "center", background: null, glowEnabled: false, glowColor: "#ffffff", glowSize: 2, glowStrength: 1, glowBlur: 8 });
 
     const resetLabel = { ...doc.objects[0], styleOverrides: {} } as typeof label;
     expect(resolveLabelStyle(doc, resetLabel).color).toBe("#123456");

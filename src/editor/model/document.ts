@@ -16,6 +16,11 @@ const labelStyleSchema = z.object({
   color: z.string().optional(),
   alignment: z.enum(["left", "center", "right"]).optional(),
   background: labelBackgroundSchema.nullable().optional(),
+  glowEnabled: z.boolean().optional(),
+  glowColor: z.string().optional(),
+  glowSize: z.number().min(0).finite().optional(),
+  glowStrength: z.number().min(0).max(5).finite().optional(),
+  glowBlur: z.number().min(0).finite().optional(),
 });
 const labelArchetypeSchema = z.object({
   id: z.string().min(1),
@@ -52,6 +57,11 @@ const labelSchema = objectBaseSchema.extend({
   color: z.string(),
   alignment: labelAlignmentSchema,
   background: labelBackgroundSchema.nullable().optional(),
+  glowEnabled: z.boolean().optional(),
+  glowColor: z.string().optional(),
+  glowSize: z.number().min(0).finite().optional(),
+  glowStrength: z.number().min(0).max(5).finite().optional(),
+  glowBlur: z.number().min(0).finite().optional(),
 });
 
 const areaSchema = objectBaseSchema.extend({
@@ -109,7 +119,7 @@ const projectDocumentSchema = z.object({
   assets: z.array(assetSchema),
   fonts: z.array(fontSchema).optional(),
   styles: z.object({
-    label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional() }),
+    label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional(), glowEnabled: z.boolean().optional(), glowColor: z.string().optional(), glowSize: z.number().min(0).finite().optional(), glowStrength: z.number().min(0).max(5).finite().optional(), glowBlur: z.number().min(0).finite().optional() }),
     area: z.object({ fill: z.string(), outline: z.string() }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
@@ -219,19 +229,24 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
   return projectDocumentSchema.parse(value);
 }
 
-export type ResolvedLabelStyle = { fontSize: number; fontFamily: LabelFont; color: string; alignment: LabelAlignment; background: LabelBackground | null };
+export type ResolvedLabelStyle = { fontSize: number; fontFamily: LabelFont; color: string; alignment: LabelAlignment; background: LabelBackground | null; glowEnabled: boolean; glowColor: string; glowSize: number; glowStrength: number; glowBlur: number };
 
 function applyDefinedLabelStyle(target: ResolvedLabelStyle, style: LabelStyle) {
   Object.assign(target, Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)));
 }
 
 export function resolveLabelArchetypeStyle(project: ProjectDocument, archetypeId?: string): ResolvedLabelStyle {
-  const resolved: Required<Pick<LabelStyle, "fontSize" | "fontFamily" | "color" | "alignment" | "background">> = {
+  const resolved: ResolvedLabelStyle = {
     fontSize: project.styles.label.fontSize,
     fontFamily: project.styles.label.fontFamily ?? "DM Sans",
     color: project.styles.label.color,
     alignment: project.styles.label.alignment,
     background: project.styles.label.background ?? null,
+    glowEnabled: project.styles.label.glowEnabled ?? false,
+    glowColor: project.styles.label.glowColor ?? "#ffffff",
+    glowSize: project.styles.label.glowSize ?? 2,
+    glowStrength: project.styles.label.glowStrength ?? 1,
+    glowBlur: project.styles.label.glowBlur ?? 8,
   };
 
   if (archetypeId) {
@@ -257,6 +272,11 @@ export function resolveLabelStyle(project: ProjectDocument, label: Extract<Canva
       color: label.color,
       alignment: label.alignment,
       background: label.background ?? null,
+      glowEnabled: label.glowEnabled ?? false,
+      glowColor: label.glowColor ?? "#ffffff",
+      glowSize: label.glowSize ?? 2,
+      glowStrength: label.glowStrength ?? 1,
+      glowBlur: label.glowBlur ?? 8,
     });
   }
 

@@ -13,7 +13,7 @@ export function createProject(name = "Untitled map"): ProjectDocument {
     assets: [],
     labelArchetypes: [{ id: "default", name: "Default", parentId: null, style: {} }],
     styles: {
-      label: { fontSize: 18, fontFamily: "DM Sans", color: "#26332d", alignment: "left", background: null },
+      label: { fontSize: 18, fontFamily: "DM Sans", color: "#26332d", alignment: "left", background: null, glowEnabled: false, glowColor: "#ffffff", glowSize: 2, glowStrength: 1, glowBlur: 8 },
       area: { fill: "#a9c7aa", outline: "#47624d" },
       path: { stroke: "#ba6e3d", strokeWidth: 3 },
       image: { opacity: 1 },
