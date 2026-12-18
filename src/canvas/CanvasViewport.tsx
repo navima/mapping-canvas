@@ -575,10 +575,10 @@ export default function CanvasViewport({
                   {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={-10 + getLabelAnchorOffset(style.alignment, 20)} width={collider.width - 20} height={getLabelBackgroundHeight(text, style.fontSize)} />}
                   {selected && (
                     <Rect
-                      x={-10}
-                      y={-5}
-                      width={collider.width}
-                      height={collider.height}
+                      x={-10 + getLabelAnchorOffset(style.alignment, 20) - 2 / camera.scale}
+                      y={-5 - 2 / camera.scale}
+                      width={collider.width - 20 + 4 / camera.scale}
+                      height={getLabelBackgroundHeight(text, style.fontSize) + 4 / camera.scale}
                       fillEnabled={false}
                       stroke="#789b50"
                       strokeWidth={1 / camera.scale}

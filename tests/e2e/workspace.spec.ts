@@ -930,6 +930,55 @@ test("right-button drag pans while Add Label remains active", async ({ page }) =
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
 });
 
+test("keeps label selection close to the background", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+  await page.getByRole("combobox", { name: "Label background" }).selectOption({ label: "Papyrus scroll" });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Town\nHarbor");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+
+  const spacing = () => page.evaluate(() => {
+    type Rectangle = {
+      x: () => number;
+      y: () => number;
+      width: () => number;
+      height: () => number;
+      stroke: () => string;
+      fillPatternImage: () => HTMLImageElement | undefined;
+      getAbsoluteScale: () => { x: number };
+      getParent: () => { find: (selector: string) => Rectangle[] };
+    };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Rectangle[] }> } }).Konva;
+    const outline = konva.stages[0].find("Rect").find((shape) => shape.stroke() === "#789b50");
+    const background = outline?.getParent().find("Rect").find((shape) => shape.fillPatternImage());
+    if (!outline || !background) return null;
+    const scale = outline.getAbsoluteScale().x;
+    const margins = [
+      (background.x() - outline.x()) * scale,
+      (background.y() - outline.y()) * scale,
+      (outline.x() + outline.width() - background.x() - background.width()) * scale,
+      (outline.y() + outline.height() - background.y() - background.height()) * scale,
+    ].map((value) => Number(value.toFixed(5)));
+    return { scale, margins };
+  });
+
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  for (const delta of [0, -700]) {
+    if (delta) {
+      await page.mouse.move(bounds!.x + 180, bounds!.y + 140);
+      await page.mouse.wheel(0, delta);
+      await expect.poll(async () => (await spacing())?.scale).toBeGreaterThan(1);
+    }
+    for (const alignment of ["Left", "Center", "Right"]) {
+      await page.getByRole("button", { name: `${alignment} justification` }).click();
+      await expect.poll(async () => (await spacing())?.margins).toEqual([2, 2, 2, 2]);
+    }
+  }
+});
+
 test("keeps selection outlines consistent across zoom levels", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
