@@ -115,6 +115,7 @@ export default function CanvasViewport({
   const [isPanning, setIsPanning] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [pointerPosition, setPointerPosition] = useState<Point | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
@@ -302,6 +303,7 @@ export default function CanvasViewport({
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const position = getCanvasPosition(event);
+    setPointerPosition(toProjectPosition(position));
     if (event.pointerType === "touch" && activeTouchPointersRef.current.has(event.pointerId)) {
       activeTouchPointersRef.current.set(event.pointerId, position);
     }
@@ -450,6 +452,7 @@ export default function CanvasViewport({
       aria-label={`Map canvas${labelDescriptions.length ? `, labels: ${labelDescriptions.join(", ")}` : ""}${measurement ? `, measurement: ${measurementTotal}${measurementSegments.length ? `, segments: ${measurementSegments.map((segment) => formatDistance(getSegmentDistance(segment))).join(", ")}` : ""}` : ""}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
+      onPointerLeave={() => setPointerPosition(null)}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onDragEnter={(event) => {
@@ -643,7 +646,9 @@ export default function CanvasViewport({
           <span>Your map starts here</span>
         </div>
       )}
-      <span className="canvas-coordinate">0, 0</span>
+      <span className="canvas-coordinate" aria-label="Canvas coordinates">
+        {pointerPosition ? `${Math.round(pointerPosition.x)}, ${Math.round(pointerPosition.y)}` : "--, --"}
+      </span>
     </div>
   );
 }

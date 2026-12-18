@@ -1,6 +1,32 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+test("shows pointer coordinates on the canvas only", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+
+  await canvas.evaluate((element) => {
+    element.addEventListener("pointermove", (event) => {
+      const rect = element.getBoundingClientRect();
+      const position = {
+        x: Math.round(event.clientX - rect.left),
+        y: Math.round(event.clientY - rect.top),
+      };
+      document.body.dataset.pointerCoordinates = `${position.x}, ${position.y}`;
+    }, { once: true });
+  });
+  await page.mouse.move(bounds!.x + 123.4, bounds!.y + 87.6);
+  const expected = await page.locator("body").getAttribute("data-pointer-coordinates");
+  expect(expected).not.toBeNull();
+  await expect(canvas.locator(".canvas-coordinate")).toHaveText(expected!);
+  await expect(page.locator(".statusbar")).not.toContainText("X ");
+
+  await page.mouse.move(10, 10);
+  await expect(canvas.locator(".canvas-coordinate")).toHaveText("--, --");
+});
+
 test("edits, selects, and undoes multiline labels", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
