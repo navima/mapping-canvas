@@ -160,3 +160,70 @@ test("pans the canvas without changing project coordinates", async ({ page }) =>
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("210");
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("155");
 });
+
+test("zooms around the mouse wheel position", async ({ page }) => {
+  const passiveWheelErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("passive event listener")) {
+      passiveWheelErrors.push(message.text());
+    }
+  });
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+
+  await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
+  await page.mouse.wheel(0, -250);
+  expect(passiveWheelErrors).toEqual([]);
+  const zoomLevel = page.getByLabel("Zoom level");
+  await expect(zoomLevel).not.toHaveText("100%");
+  const scale = Number((await zoomLevel.innerText()).replace("%", "")) / 100;
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 300 + (180 - 300) * scale, y: 200 + (140 - 200) * scale } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
+});
+
+test("pinch zooms around the touch midpoint", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+
+  await page.evaluate(({ left, top }) => {
+    const host = document.querySelector<HTMLElement>("[data-canvas-host]");
+    if (!host) throw new Error("Canvas host not found");
+    host.setPointerCapture = () => {};
+    host.hasPointerCapture = () => false;
+    host.releasePointerCapture = () => {};
+    const sendPointer = (type: string, pointerId: number, x: number, y: number, buttons: number) => {
+      host.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId,
+        pointerType: "touch",
+        isPrimary: pointerId === 1,
+        clientX: left + x,
+        clientY: top + y,
+        button: 0,
+        buttons,
+      }));
+    };
+    sendPointer("pointerdown", 1, 50, 100, 1);
+    sendPointer("pointerdown", 2, 150, 100, 1);
+    sendPointer("pointermove", 2, 250, 100, 1);
+    sendPointer("pointerup", 2, 250, 100, 0);
+    sendPointer("pointerup", 1, 50, 100, 0);
+  }, { left: bounds!.x, top: bounds!.y });
+
+  await expect(page.getByLabel("Zoom level")).toHaveText("200%");
+  await canvas.click({ position: { x: 310, y: 180 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
+});

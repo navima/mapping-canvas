@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Compass, GripVertical, Hand, Image as ImageIcon, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
+import type { CameraTransform } from "../canvas/camera";
 import type { EditorCommand } from "../editor/commands/applyCommand";
 import type { CanvasObject, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
@@ -20,6 +21,7 @@ export default function App() {
   const { document } = state;
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
@@ -146,11 +148,12 @@ export default function App() {
               <button className="canvas-action" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={15} /></button>
               <button className="canvas-action" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={15} /></button>
               <span className="meta-divider" />
-              <span>100%</span><span className="meta-divider" /><span>{document.name}</span>
+              <span aria-label="Zoom level">{Math.round(camera.scale * 100)}%</span><span className="meta-divider" /><span>{document.name}</span>
             </div>
           </div>
           <CanvasViewport
             document={document}
+            camera={camera}
             activeTool={activeTool}
             selectedObjectId={selectedObjectId}
             draftText={textDraft}
@@ -159,6 +162,7 @@ export default function App() {
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
+            onCameraChange={setCamera}
           />
           <footer className="statusbar">
             <span><span className="status-led" />Ready</span>

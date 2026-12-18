@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Point, ProjectDocument } from "../editor/model/document";
+import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 
 const gridSpacing = 48;
 
@@ -11,8 +12,14 @@ type PointerInteraction = {
   start: Point;
   objectId: string | null;
   origin: Point | null;
-  cameraOrigin: Point | null;
+  cameraOrigin: CameraTransform | null;
   moved: boolean;
+};
+type PinchInteraction = {
+  pointerIds: [number, number];
+  startDistance: number;
+  startScale: number;
+  projectAnchor: Point;
 };
 type CanvasHitEvent = {
   target: {
@@ -57,6 +64,7 @@ function logPointerHitDetection(phase: string, activeTool: Tool, pointer: Point,
 
 type CanvasViewportProps = {
   document: ProjectDocument;
+  camera: CameraTransform;
   activeTool: Tool;
   selectedObjectId: string | null;
   draftText: { objectId: string; text: string } | null;
@@ -65,10 +73,12 @@ type CanvasViewportProps = {
   onFocusLabel: (objectId: string) => void;
   onCreateLabel: (position: Point) => void;
   onMoveObject: (objectId: string, position: Point) => void;
+  onCameraChange: (camera: CameraTransform) => void;
 };
 
 export default function CanvasViewport({
   document,
+  camera,
   activeTool,
   selectedObjectId,
   draftText,
@@ -77,13 +87,17 @@ export default function CanvasViewport({
   onFocusLabel,
   onCreateLabel,
   onMoveObject,
+  onCameraChange,
 }: CanvasViewportProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [camera, setCamera] = useState<Point>({ x: 0, y: 0 });
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
+  const activeTouchPointersRef = useRef(new Map<number, Point>());
+  const pinchRef = useRef<PinchInteraction | null>(null);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -96,15 +110,32 @@ export default function CanvasViewport({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const bounds = container.getBoundingClientRect();
+      const pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+      const currentCamera = cameraRef.current;
+      const scaleFactor = Math.exp(-event.deltaY * 0.001);
+      onCameraChange(zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor));
+    };
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [onCameraChange]);
+
   const gridOrigin = {
-    x: Math.floor(-camera.x / gridSpacing) * gridSpacing,
-    y: Math.floor(-camera.y / gridSpacing) * gridSpacing,
+    x: Math.floor(-camera.x / camera.scale / gridSpacing) * gridSpacing,
+    y: Math.floor(-camera.y / camera.scale / gridSpacing) * gridSpacing,
   };
-  const verticalLines = Array.from({ length: Math.ceil(size.width / gridSpacing) + 2 }, (_, index) => {
+  const verticalLines = Array.from({ length: Math.ceil(size.width / (gridSpacing * camera.scale)) + 2 }, (_, index) => {
     const x = gridOrigin.x + index * gridSpacing;
     return <Line key={`v-${index}`} points={[x, 0, x, size.height]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
   });
-  const horizontalLines = Array.from({ length: Math.ceil(size.height / gridSpacing) + 2 }, (_, index) => {
+  const horizontalLines = Array.from({ length: Math.ceil(size.height / (gridSpacing * camera.scale)) + 2 }, (_, index) => {
     const y = gridOrigin.y + index * gridSpacing;
     return <Line key={`h-${index}`} points={[0, y, size.width, y]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
   });
@@ -126,7 +157,15 @@ export default function CanvasViewport({
   }
 
   function toProjectPosition(position: Point): Point {
-    return { x: position.x - camera.x, y: position.y - camera.y };
+    return screenToProject(position, camera);
+  }
+
+  function getTouchMidpoint(first: Point, second: Point): Point {
+    return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+  }
+
+  function getTouchDistance(first: Point, second: Point): number {
+    return Math.hypot(second.x - first.x, second.y - first.y);
   }
 
   function findLabelAtPoint(position: Point) {
@@ -157,9 +196,35 @@ export default function CanvasViewport({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (interactionRef.current) return;
-
     const screenPosition = getCanvasPosition(event);
+    if (event.pointerType === "touch") {
+      activeTouchPointersRef.current.set(event.pointerId, screenPosition);
+      if (pinchRef.current) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        return;
+      }
+      if (activeTouchPointersRef.current.size >= 2) {
+        const pointerIds = [...activeTouchPointersRef.current.keys()].slice(0, 2) as [number, number];
+        const first = activeTouchPointersRef.current.get(pointerIds[0]);
+        const second = activeTouchPointersRef.current.get(pointerIds[1]);
+        if (first && second) {
+          const midpoint = getTouchMidpoint(first, second);
+          pinchRef.current = {
+            pointerIds,
+            startDistance: getTouchDistance(first, second),
+            startScale: camera.scale,
+            projectAnchor: screenToProject(midpoint, camera),
+          };
+          interactionRef.current = null;
+          setDragPreview(null);
+          setIsPanning(false);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          return;
+        }
+      }
+    }
+    if (pinchRef.current || interactionRef.current) return;
+
     const projectPosition = toProjectPosition(screenPosition);
     const hitLabel = findLabelAtPoint(projectPosition);
     logPointerHitDetection("pointerdown:manual-hit", activeTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
@@ -169,7 +234,7 @@ export default function CanvasViewport({
       start: screenPosition,
       objectId: activeTool === "select" ? hitLabel?.id ?? null : null,
       origin: activeTool === "select" && hitLabel ? hitLabel.position : null,
-      cameraOrigin: activeTool === "pan" ? camera : null,
+      cameraOrigin: camera,
       moved: false,
     };
     if (activeTool === "select" && hitLabel) onSelect(hitLabel.id);
@@ -178,14 +243,31 @@ export default function CanvasViewport({
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const position = getCanvasPosition(event);
+    if (event.pointerType === "touch" && activeTouchPointersRef.current.has(event.pointerId)) {
+      activeTouchPointersRef.current.set(event.pointerId, position);
+    }
+    const pinch = pinchRef.current;
+    if (pinch) {
+      const first = activeTouchPointersRef.current.get(pinch.pointerIds[0]);
+      const second = activeTouchPointersRef.current.get(pinch.pointerIds[1]);
+      if (!first || !second || pinch.startDistance === 0) return;
+      const distance = getTouchDistance(first, second);
+      onCameraChange(pinchCameraAtPoint(
+        pinch.projectAnchor,
+        getTouchMidpoint(first, second),
+        pinch.startScale * distance / pinch.startDistance,
+      ));
+      return;
+    }
+
     const interaction = interactionRef.current;
     if (!interaction || interaction.pointerId !== event.pointerId) return;
-
-    const position = getCanvasPosition(event);
     if (!interaction.moved && Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3) return;
     interaction.moved = true;
     if (interaction.tool === "pan" && interaction.cameraOrigin) {
-      setCamera({
+      onCameraChange({
+        ...interaction.cameraOrigin,
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
       });
@@ -193,14 +275,24 @@ export default function CanvasViewport({
       setDragPreview({
         objectId: interaction.objectId,
         position: {
-          x: interaction.origin.x + position.x - interaction.start.x,
-          y: interaction.origin.y + position.y - interaction.start.y,
+          x: interaction.origin.x + (position.x - interaction.start.x) / (interaction.cameraOrigin?.scale ?? camera.scale),
+          y: interaction.origin.y + (position.y - interaction.start.y) / (interaction.cameraOrigin?.scale ?? camera.scale),
         },
       });
     }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pinchRef.current) {
+      activeTouchPointersRef.current.delete(event.pointerId);
+      pinchRef.current = null;
+      interactionRef.current = null;
+      setDragPreview(null);
+      setIsPanning(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+    if (event.pointerType === "touch") activeTouchPointersRef.current.delete(event.pointerId);
     const interaction = interactionRef.current;
     if (!interaction || interaction.pointerId !== event.pointerId) return;
 
@@ -209,7 +301,8 @@ export default function CanvasViewport({
     interactionRef.current = null;
 
     if (interaction.tool === "pan" && interaction.cameraOrigin && interaction.moved) {
-      setCamera({
+      onCameraChange({
+        ...interaction.cameraOrigin,
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
       });
@@ -217,8 +310,8 @@ export default function CanvasViewport({
       onCreateLabel(toProjectPosition(position));
     } else if (interaction.tool === "select" && interaction.objectId && interaction.origin && interaction.moved) {
       onMoveObject(interaction.objectId, {
-        x: interaction.origin.x + position.x - interaction.start.x,
-        y: interaction.origin.y + position.y - interaction.start.y,
+        x: interaction.origin.x + (position.x - interaction.start.x) / (interaction.cameraOrigin?.scale ?? camera.scale),
+        y: interaction.origin.y + (position.y - interaction.start.y) / (interaction.cameraOrigin?.scale ?? camera.scale),
       });
     } else if (interaction.tool === "select" && !interaction.objectId && !interaction.moved) {
       onSelect(null);
@@ -230,10 +323,18 @@ export default function CanvasViewport({
   }
 
   function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch") activeTouchPointersRef.current.delete(event.pointerId);
+    if (pinchRef.current) {
+      pinchRef.current = null;
+      interactionRef.current = null;
+      setDragPreview(null);
+      setIsPanning(false);
+      return;
+    }
     logPointerHitDetection("pointercancel", activeTool, getCanvasPosition(event), interactionRef.current?.objectId ?? null, (event.target as HTMLElement).tagName);
     const interaction = interactionRef.current;
     interactionRef.current = null;
-    if (interaction?.tool === "pan" && interaction.cameraOrigin) setCamera(interaction.cameraOrigin);
+    if (interaction?.tool === "pan" && interaction.cameraOrigin) onCameraChange(interaction.cameraOrigin);
     setDragPreview(null);
     setIsPanning(false);
   }
@@ -272,7 +373,7 @@ export default function CanvasViewport({
           onTap={(event) => logHitDetection("stage:tap", event, activeTool)}
         >
           <Layer>
-            <Group x={camera.x} y={camera.y}>
+            <Group x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
               {verticalLines}
               {horizontalLines}
               {labels.map((object) => {
