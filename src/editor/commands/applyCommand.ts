@@ -25,6 +25,7 @@ export type CanvasObjectUpdates = {
 };
 
 export type EditorCommand =
+  | { type: "project.rename"; name: string }
   | { type: "layer.add"; layer: Layer }
   | { type: "layer.update"; layerId: string; updates: Partial<Pick<Layer, "name" | "visible">> }
   | { type: "layer.move"; layerId: string; direction: "up" | "down" }
@@ -43,6 +44,12 @@ export type EditorCommand =
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "project.rename") {
+    const name = command.name.trim();
+    if (!name || name === document.name) return document;
+    return parseProjectDocument({ ...document, name });
+  }
+
   if (command.type === "layer.add") {
     if (document.layers.some((layer) => layer.id === command.layer.id)) throw new Error(`Layer already exists: ${command.layer.id}`);
     return parseProjectDocument({ ...document, layers: [...document.layers, command.layer] });

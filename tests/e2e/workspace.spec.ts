@@ -307,6 +307,24 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await expect(page.getByRole("spinbutton", { name: "Font size", exact: true })).toHaveValue("28");
 });
 
+test("renames the current project and uses the name when saving", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Untitled map", exact: true }).click();
+  const projectName = page.getByRole("textbox", { name: "Project name" });
+  await projectName.fill("Harbor atlas");
+  await projectName.press("Enter");
+  await expect(page.getByRole("button", { name: "Harbor atlas", exact: true })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  expect((await downloadPromise).suggestedFilename()).toBe("Harbor atlas.maproj");
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Untitled map", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.getByRole("button", { name: "Harbor atlas", exact: true })).toBeVisible();
+});
+
 test("saves and reopens a self-contained project file", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

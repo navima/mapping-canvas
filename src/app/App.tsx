@@ -27,6 +27,8 @@ export default function App() {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
+  const [isRenamingProject, setIsRenamingProject] = useState(false);
+  const [projectNameDraft, setProjectNameDraft] = useState(document.name);
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
   const [assetStore] = useState(() => new AssetStore());
   const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export default function App() {
   const replacementInputRef = useRef<HTMLInputElement>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
+  const projectNameInputRef = useRef<HTMLInputElement>(null);
   const fontImportingRef = useRef(false);
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
@@ -66,6 +69,12 @@ export default function App() {
   useEffect(() => {
     documentRef.current = document;
   }, [document]);
+
+  useEffect(() => {
+    if (!isRenamingProject) return;
+    projectNameInputRef.current?.focus();
+    projectNameInputRef.current?.select();
+  }, [isRenamingProject]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -94,6 +103,12 @@ export default function App() {
 
   function execute(command: EditorCommand) {
     dispatch({ type: "execute", command });
+  }
+
+  function commitProjectName() {
+    execute({ type: "project.rename", name: projectNameDraft });
+    setProjectNameDraft(projectNameDraft.trim() || document.name);
+    setIsRenamingProject(false);
   }
 
   function createLabel(position: Point) {
@@ -497,7 +512,24 @@ export default function App() {
         </a>
         <div className="project-title">
           <span className="project-dot" />
-          <span>{document.name}</span>
+          {isRenamingProject ? <input
+            ref={projectNameInputRef}
+            className="project-name-input"
+            aria-label="Project name"
+            value={projectNameDraft}
+            onChange={(event) => setProjectNameDraft(event.currentTarget.value)}
+            onBlur={commitProjectName}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitProjectName();
+              if (event.key === "Escape") {
+                setProjectNameDraft(document.name);
+                setIsRenamingProject(false);
+              }
+            }}
+          /> : <button className="project-name-button" type="button" title="Rename project" onClick={() => {
+            setProjectNameDraft(document.name);
+            setIsRenamingProject(true);
+          }}>{document.name}</button>}
           <span className="save-state">.maproj</span>
         </div>
         <div className="top-actions">
