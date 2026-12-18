@@ -163,6 +163,39 @@ test("right justification keeps the right edge anchored while editing longer tex
   await expect(page.getByRole("button", { name: "Right justification" })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("right-justified labels rotate around their right edge", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const labelInput = page.getByRole("textbox", { name: "Label text" });
+  await labelInput.fill("Right anchor");
+  await labelInput.press("Enter");
+  await page.getByRole("button", { name: "Right justification" }).click();
+
+  const positionX = Number(await page.getByRole("spinbutton", { name: "Position X" }).inputValue());
+  const positionY = Number(await page.getByRole("spinbutton", { name: "Position Y" }).inputValue());
+  const textWidth = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("Canvas text measurement unavailable");
+    context.font = '18px "DM Sans"';
+    return Math.max(18, context.measureText("Right anchor").width) + 20;
+  });
+  const rotation = page.getByRole("slider", { name: "Rotation" });
+  await rotation.evaluate((element) => {
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    valueSetter?.call(element, "90");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await rotation.dispatchEvent("pointerup");
+  await expect(rotation).toHaveValue("90");
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: positionX + textWidth, y: positionY } });
+  await expect(labelInput).toHaveValue("Right anchor");
+});
+
 test("outliner lists objects and selects them", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

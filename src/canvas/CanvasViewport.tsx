@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Point, ProjectDocument } from "../editor/model/document";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
-import { getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const gridSpacing = 48;
 const measurementEpsilon = 1;
@@ -207,10 +207,11 @@ export default function CanvasViewport({
         const rotation = draftRotation?.objectId === label.id ? draftRotation.rotation : label.rotation;
         const collider = getLabelCollider(text, label.fontSize);
         const labelPosition = getPositionPreservingLabelAnchor(label, text);
+        const anchorOffset = getLabelAnchorOffset(label.alignment, collider.width - 20);
         const angle = (-rotation * Math.PI) / 180;
-        const deltaX = position.x - labelPosition.x;
+        const deltaX = position.x - labelPosition.x - anchorOffset;
         const deltaY = position.y - labelPosition.y;
-        const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle);
+        const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + anchorOffset;
         const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
 
         if (localX >= -10 && localX <= collider.width - 10 && localY >= -5 && localY <= collider.height - 5) {
@@ -478,15 +479,17 @@ export default function CanvasViewport({
               const collider = getLabelCollider(text, object.fontSize);
               const selected = selectedObjectId === object.id;
               const labelPosition = getPositionPreservingLabelAnchor(object, text);
+              const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
               const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
 
               return (
                 <Group
                   key={object.id}
                   id={`label-${object.id}`}
-                  x={position.x}
+                  x={position.x + anchorOffset}
                   y={position.y}
                   rotation={rotation}
+                  offsetX={anchorOffset}
                 >
                   <Rect
                     id={`label-hit-${object.id}`}

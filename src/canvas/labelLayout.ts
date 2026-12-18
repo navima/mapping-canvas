@@ -31,6 +31,12 @@ export function getLabelCollider(text: string, fontSize: number) {
   };
 }
 
+export function getLabelAnchorOffset(alignment: LabelAlignment, textBoxWidth: number): number {
+  if (alignment === "right") return textBoxWidth;
+  if (alignment === "center") return textBoxWidth / 2;
+  return 0;
+}
+
 export function getPositionPreservingLabelAnchor(
   label: LabelLayoutInput,
   nextText: string,

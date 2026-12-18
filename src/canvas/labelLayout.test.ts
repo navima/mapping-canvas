@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
+import { getLabelAnchorOffset, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
 
 const measureByCharacter = (text: string) => text.length * 10;
 
 describe("label text anchoring", () => {
+  it("uses the alignment edge or center as the rotation anchor", () => {
+    expect(getLabelAnchorOffset("left", 120)).toBe(0);
+    expect(getLabelAnchorOffset("center", 120)).toBe(60);
+    expect(getLabelAnchorOffset("right", 120)).toBe(120);
+  });
+
   it("keeps the right edge fixed when right-justified text changes", () => {
     const label = {
       text: "Hi",
