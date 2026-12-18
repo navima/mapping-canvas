@@ -28,7 +28,7 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height }: { 
   if (!image) return null;
   return (
     <Group listening={false}>
-      <Rect x={x} y={-5} width={width} height={height} fillPatternImage={image} fillPatternRepeat="repeat" />
+      <Rect x={x} y={-5} width={width} height={height} fillPatternImage={image} fillPatternRepeat="repeat" imageSmoothingEnabled />
       {background.type === "builtin" && [x, x + width - 5].map((edge) => (
         <Rect key={edge} x={edge} y={-5} width={5} height={height} cornerRadius={2} stroke="#9e784b" strokeWidth={0.5} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: 5, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
       ))}
@@ -671,6 +671,7 @@ export default function CanvasViewport({
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">
           <span className="welcome-mark">+</span>
+          <span>Your map starts here</span>
           <span>Add labels or drop images · Select and move objects · Pan, zoom, and measure</span>
         </div>
       )}

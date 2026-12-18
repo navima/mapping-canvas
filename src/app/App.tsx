@@ -540,6 +540,20 @@ export default function App() {
               </div>
             ) : null}
           </section>
+          <input
+            className="project-font-input"
+            type="file"
+            accept=".woff,.woff2,.ttf,.otf"
+            aria-label="Add project font"
+            disabled={isImportingFont}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importFont(file);
+            }}
+          />
+          {(document.fonts?.length ?? 0) > 0 && <ul className="font-list">{document.fonts?.map((font) => <li key={font.id}>{font.name}</li>)}</ul>}
+          {fontImportStatus && <span className="font-status" role="status">{fontImportStatus}</span>}
           {isProjectSettingsOpen && <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
             <div className="panel-heading">
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>

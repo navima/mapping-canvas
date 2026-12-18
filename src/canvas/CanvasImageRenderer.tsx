@@ -37,7 +37,7 @@ export default function CanvasImageRenderer({ object, assetStore, position, sele
 
   return (
     <Group x={position.x} y={position.y} rotation={object.rotation} listening={false}>
-      {image && <KonvaImage image={image} width={object.width} height={object.height} opacity={object.opacity} />}
+      {image && <KonvaImage image={image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect
           width={object.width}

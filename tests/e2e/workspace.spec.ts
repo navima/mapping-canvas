@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+function isRed(pixel: number[]) {
+  return pixel[0] >= 254 && pixel[1] <= 1 && pixel[2] <= 1;
+}
+
+function isBlue(pixel: number[]) {
+  return pixel[0] <= 1 && pixel[1] <= 1 && pixel[2] >= 254;
+}
+
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -33,16 +41,16 @@ test("manages layers and renders and selects objects in layer order", async ({ p
   await page.getByRole("spinbutton", { name: "Z-order" }).blur();
   const scene = canvas.locator("canvas").first();
   const pixel = () => scene.evaluate((element) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(215, 167, 1, 1).data).slice(0, 3));
-  await expect.poll(pixel).not.toEqual([255, 0, 0]);
+  await expect.poll(async () => isRed(await pixel())).toBe(false);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 225, y: 175 } });
   await expect(layer.locator("option:checked")).toHaveText("Labels");
   await page.getByRole("button", { name: "Move Images up" }).click();
-  await expect.poll(pixel).toEqual([255, 0, 0]);
+  await expect.poll(async () => isRed(await pixel())).toBe(true);
   await canvas.click({ position: { x: 225, y: 175 } });
   await expect(layer.locator("option:checked")).toHaveText("Images");
   await page.getByRole("button", { name: "Hide Images" }).click();
-  await expect.poll(pixel).not.toEqual([255, 0, 0]);
+  await expect.poll(async () => isRed(await pixel())).toBe(false);
   await page.getByRole("button", { name: "Show Images" }).click();
   await page.getByRole("button", { name: "Add layer" }).click();
   const rename = page.getByRole("textbox", { name: "Rename Layer 3" });
@@ -89,8 +97,13 @@ test("tiles label backgrounds and reuses dropped images", async ({ page }) => {
   await expect.poll(async () => scene.evaluate((element) => {
     const context = (element as HTMLCanvasElement).getContext("2d")!;
     const pixel = (x: number) => Array.from(context.getImageData(x, 167, 1, 1).data).slice(0, 3);
-    return [pixel(211), pixel(215), pixel(219), pixel(223)];
-  })).toEqual([[255, 0, 0], [0, 0, 255], [255, 0, 0], [0, 0, 255]]);
+    const pixels = [pixel(211), pixel(215), pixel(219), pixel(223)];
+    return pixels.map((value) => value[0] >= 254 && value[1] <= 1 && value[2] <= 1
+      ? "red"
+      : value[0] <= 1 && value[1] <= 1 && value[2] >= 254
+        ? "blue"
+        : "other");
+  })).toEqual(["red", "blue", "red", "blue"]);
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(background).toHaveValue("builtin:paper");
