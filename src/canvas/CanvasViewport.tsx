@@ -671,7 +671,7 @@ export default function CanvasViewport({
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">
           <span className="welcome-mark">+</span>
-          <span>Your map starts here</span>
+          <span>Add labels or drop images · Select and move objects · Pan, zoom, and measure</span>
         </div>
       )}
       <span className="canvas-coordinate" aria-label="Canvas coordinates">
