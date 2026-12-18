@@ -471,6 +471,11 @@ export default function App() {
             )}
             {selectedLabel ? (
               <div className="properties-form">
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                  <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                </div>
+                <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
                 <label className="property-field"><span>Text</span><textarea ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} /></label>
                 <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>
                 <label className="property-field"><span>Font size</span><input key={`${selectedLabel.id}-size-${selectedLabel.fontSize}`} type="number" min="0" step="any" defaultValue={selectedLabel.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
@@ -495,15 +500,20 @@ export default function App() {
                     <button className={selectedLabel.alignment === "right" ? "is-active" : ""} type="button" title="Right justification" aria-label="Right justification" aria-pressed={selectedLabel.alignment === "right"} onClick={() => updateLabelAlignment(selectedLabel.id, "right")}><AlignRight size={15} /></button>
                   </div>
                 </div>
-                <div className="property-row">
-                  <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
-                  <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
-                </div>
-                <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedLabel.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete label</button>
               </div>
             ) : selectedImage ? (
               <div className="properties-form">
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input aria-label="Image position X" type="number" step="1" value={selectedImage.position.x} onChange={(event) => updateImagePosition(selectedImage.id, "x", event.currentTarget.value)} /></label>
+                  <label className="property-field"><span>Y</span><input aria-label="Image position Y" type="number" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} /></label>
+                </div>
+                <label className="property-field"><span>Rotation</span><input aria-label="Image rotation" type="number" step="1" value={selectedImage.rotation} onChange={(event) => updateImageProperty(selectedImage.id, "rotation", event.currentTarget.value)} /></label>
+                <div className="property-row">
+                  <label className="property-field"><span>Width</span><input aria-label="Image width" type="number" min="1" step="1" value={selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} /></label>
+                  <label className="property-field"><span>Height</span><input aria-label="Image height" type="number" min="1" step="1" value={selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} /></label>
+                </div>
+                <label className="property-field rotation-property"><span>Opacity <output>{Math.round(selectedImage.opacity * 100)}%</output></span><input aria-label="Image opacity" type="range" min="0" max="1" step="0.01" value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} /></label>
                 <span className="asset-type-note">Embedded WebP image</span>
                 <input ref={replacementInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose replacement image" hidden onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
@@ -511,16 +521,6 @@ export default function App() {
                   if (file) void trackImageOperation(() => replaceImage(file, selectedImage.id));
                 }} />
                 <button className="replace-image" type="button" onClick={() => replacementInputRef.current?.click()}><ImagePlus size={14} />Replace image</button>
-                <div className="property-row">
-                  <label className="property-field"><span>X</span><input aria-label="Image position X" type="number" step="1" value={selectedImage.position.x} onChange={(event) => updateImagePosition(selectedImage.id, "x", event.currentTarget.value)} /></label>
-                  <label className="property-field"><span>Y</span><input aria-label="Image position Y" type="number" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} /></label>
-                </div>
-                <div className="property-row">
-                  <label className="property-field"><span>Width</span><input aria-label="Image width" type="number" min="1" step="1" value={selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} /></label>
-                  <label className="property-field"><span>Height</span><input aria-label="Image height" type="number" min="1" step="1" value={selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} /></label>
-                </div>
-                <label className="property-field"><span>Rotation</span><input aria-label="Image rotation" type="number" step="1" value={selectedImage.rotation} onChange={(event) => updateImageProperty(selectedImage.id, "rotation", event.currentTarget.value)} /></label>
-                <label className="property-field rotation-property"><span>Opacity <output>{Math.round(selectedImage.opacity * 100)}%</output></span><input aria-label="Image opacity" type="range" min="0" max="1" step="0.01" value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} /></label>
                 <button className="delete-object" type="button" aria-label="Delete selected image" onClick={() => { execute({ type: "object.remove", objectId: selectedImage.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete image</button>
               </div>
             ) : (
