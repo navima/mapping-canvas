@@ -784,6 +784,40 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   expect(Buffer.compare(beforeDrop, afterDrop)).not.toBe(0);
 });
 
+test("lists project images and deletes only unreferenced images", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 20;
+    image.height = 20;
+    image.getContext("2d")!.fillRect(0, 0, 20, 20);
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 100, clientY: bounds.top + 100 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  const settings = page.getByRole("complementary", { name: "Project settings" });
+  const image = settings.locator("li").filter({ hasText: "map.png" });
+  await expect(image).toContainText(/MB.*Referenced/);
+  await expect(image.getByRole("button", { name: "Delete map.png" })).toBeDisabled();
+  await page.keyboard.press("Delete");
+  await expect(image).toContainText("Not referenced");
+  await image.getByRole("button", { name: "Delete map.png" }).click();
+  await expect(settings.getByText("No images")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(image).toContainText("Not referenced");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(image).toContainText("Referenced");
+  await expect(image.getByRole("button", { name: "Delete map.png" })).toBeDisabled();
+});
+
 test("replaces an image in place and supports undo and redo", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

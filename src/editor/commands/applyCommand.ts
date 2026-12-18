@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { isAssetReferenced, parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   layerId?: string;
@@ -32,6 +32,7 @@ export type EditorCommand =
   | { type: "object.add"; object: CanvasObject }
   | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
+  | { type: "asset.remove"; assetId: string }
   | { type: "label-background.add"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
@@ -45,6 +46,12 @@ export type EditorCommand =
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "asset.remove") {
+    if (!document.assets.some((asset) => asset.id === command.assetId)) throw new Error(`Unknown asset: ${command.assetId}`);
+    if (isAssetReferenced(document, command.assetId)) throw new Error(`Asset is referenced: ${command.assetId}`);
+    return parseProjectDocument({ ...document, assets: document.assets.filter((asset) => asset.id !== command.assetId) });
+  }
+
   if (command.type === "project.rename") {
     const name = command.name.trim();
     if (!name || name === document.name) return document;

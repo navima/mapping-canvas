@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { AssetStore } from "../assets/assetStore";
 import { createProject } from "../editor/model/createProject";
+import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
@@ -121,5 +122,20 @@ describe("project archive", () => {
     };
 
     await expect(writeProjectArchive(document)).rejects.toThrow("Missing image data");
+  });
+
+  it("omits deleted images from saved archives and restores their names and bytes after undo", async () => {
+    const asset = { id: "asset-1", name: "map.png", mediaType: "image/webp" as const, width: 1, height: 1 };
+    const assets = new AssetStore();
+    assets.set(asset.id, new Blob([new Uint8Array([1, 2, 3])], { type: "image/webp" }));
+    const initial = createEditorState({ ...createProject(), assets: [asset] });
+    const removed = editorReducer(initial, { type: "execute", command: { type: "asset.remove", assetId: asset.id } });
+    const archive = await writeProjectArchive(removed.document, assets);
+    expect((await JSZip.loadAsync(archive)).file(`assets/${asset.id}.webp`)).toBeNull();
+    expect((await readProjectArchive(archive)).assets).toEqual([]);
+    const undone = editorReducer(removed, { type: "undo" });
+    const restoredAssets = new AssetStore();
+    expect((await readProjectArchive(await writeProjectArchive(undone.document, assets), restoredAssets)).assets).toEqual([asset]);
+    expect(restoredAssets.get(asset.id)?.size).toBe(3);
   });
 });

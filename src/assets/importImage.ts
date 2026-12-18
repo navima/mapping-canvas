@@ -37,7 +37,7 @@ export async function importImageFile(file: File): Promise<ImportedImage> {
     });
     const id = crypto.randomUUID();
     return {
-      asset: { id, mediaType: "image/webp", width, height },
+      asset: { id, name: file.name.trim() || id, mediaType: "image/webp", width, height },
       data: new Blob([encoded], { type: "image/webp" }),
     };
   } finally {

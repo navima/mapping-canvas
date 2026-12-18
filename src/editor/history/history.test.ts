@@ -89,4 +89,29 @@ describe("editor history", () => {
     expect(undone.document.objects[0]).toEqual(image);
     expect(editorReducer(undone, { type: "redo" }).document).toEqual(replaced.document);
   });
+
+  it("only removes unreferenced images and restores them through undo and redo", () => {
+    const project = createProject();
+    const asset = { id: "asset-1", mediaType: "image/webp" as const, width: 40, height: 30, labelBackgroundName: "Tile" };
+    const background = { type: "asset" as const, assetId: asset.id };
+    const label = { id: "label", type: "label" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Label", fontSize: 18, color: "#000000", alignment: "left" as const };
+    const image = { id: "image", type: "image" as const, layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, assetId: asset.id, width: 40, height: 30, opacity: 1 };
+    const base = { ...project, assets: [asset] };
+    const command = { type: "asset.remove" as const, assetId: asset.id };
+    for (const referenced of [
+      { ...base, objects: [image] },
+      { ...base, objects: [{ ...label, background }] },
+      { ...base, objects: [{ ...label, styleOverrides: { background } }] },
+      { ...base, styles: { ...base.styles, label: { ...base.styles.label, background } } },
+      { ...base, labelArchetypes: [{ id: "default", name: "Default", style: { background } }] },
+    ]) {
+      expect(() => editorReducer(createEditorState(referenced), { type: "execute", command })).toThrow("Asset is referenced");
+    }
+    const initial = createEditorState(base);
+    const removed = editorReducer(initial, { type: "execute", command });
+    expect(removed.document.assets).toEqual([]);
+    const undone = editorReducer(removed, { type: "undo" });
+    expect(undone.document.assets).toEqual([asset]);
+    expect(editorReducer(undone, { type: "redo" }).document.assets).toEqual([]);
+  });
 });

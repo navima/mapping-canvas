@@ -154,6 +154,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .archetype-editor { display: grid; gap: 9px; padding: 10px 0; border-top: 1px solid #34423a; }
 .archetype-editor .property-row { gap: 7px; }
 .font-setting { margin-bottom: 12px; }
+.image-setting { margin-bottom: 12px; }
+.image-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.image-list li { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--shell-line); }
+.image-list-details { min-width: 0; display: grid; gap: 3px; color: #91a097; font-size: 10px; }
+.image-list-name { overflow: hidden; color: #d3ddd4; text-overflow: ellipsis; white-space: nowrap; }
+.image-list .small-icon-button:disabled { opacity: 0.35; cursor: not-allowed; }
+.image-list-empty { color: #91a097; font-size: 10px; }
 .font-import { position: relative; justify-self: start; padding: 6px 8px; color: #d3ddd4; border: 1px solid #435449; border-radius: 4px; background: #26342b; font-size: 10px; cursor: pointer; }
 .font-import:hover, .font-import:focus-within { border-color: #839d5c; background: #324438; }
 .font-import input { position: absolute; width: 1px; height: 1px; opacity: 0; }

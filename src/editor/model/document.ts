@@ -93,6 +93,7 @@ const layerSchema = z.object({
 
 const assetSchema = z.object({
   id: z.string().min(1),
+  name: z.string().trim().min(1).optional(),
   mediaType: z.literal("image/webp"),
   width: z.number().positive().finite(),
   height: z.number().positive().finite(),
@@ -225,6 +226,15 @@ export type LabelBackground = z.infer<typeof labelBackgroundSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;
+
+export function isAssetReferenced(project: ProjectDocument, assetId: string): boolean {
+  const matches = (background: LabelBackground | null | undefined) => background?.type === "asset" && background.assetId === assetId;
+  return matches(project.styles.label.background)
+    || (project.labelArchetypes ?? []).some((archetype) => matches(archetype.style.background))
+    || project.objects.some((object) => object.type === "image"
+      ? object.assetId === assetId
+      : object.type === "label" && (matches(object.background) || matches(object.styleOverrides.background)));
+}
 
 export function parseProjectDocument(value: unknown): ProjectDocument {
   return projectDocumentSchema.parse(value);
