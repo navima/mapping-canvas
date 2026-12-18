@@ -506,7 +506,7 @@ export default function CanvasViewport({
               {renderObjects.map((object) => {
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} scale={camera.scale} />;
               }
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
@@ -550,9 +550,9 @@ export default function CanvasViewport({
                       height={collider.height}
                       fillEnabled={false}
                       stroke="#789b50"
-                      strokeWidth={1}
-                      dash={[4, 3]}
-                      cornerRadius={2}
+                      strokeWidth={1 / camera.scale}
+                      dash={[4 / camera.scale, 3 / camera.scale]}
+                      cornerRadius={2 / camera.scale}
                       listening={false}
                     />
                   )}

@@ -8,9 +8,10 @@ type CanvasImageRendererProps = {
   assetStore: AssetStore;
   position: Point;
   selected: boolean;
+  scale: number;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, selected }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, selected, scale }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const blob = assetStore.get(object.assetId);
 
@@ -43,8 +44,8 @@ export default function CanvasImageRenderer({ object, assetStore, position, sele
           height={object.height}
           fillEnabled={false}
           stroke="#789b50"
-          strokeWidth={1}
-          dash={[4, 3]}
+          strokeWidth={1 / scale}
+          dash={[4 / scale, 3 / scale]}
         />
       )}
     </Group>

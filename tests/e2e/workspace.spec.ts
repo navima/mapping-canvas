@@ -685,6 +685,69 @@ test("right-button drag pans while Add Label remains active", async ({ page }) =
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
 });
 
+test("keeps selection outlines consistent across zoom levels", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+
+  const pngBytes = await page.evaluate(async () => {
+    const source = document.createElement("canvas");
+    source.width = 48;
+    source.height = 32;
+    const blob = await new Promise<Blob>((resolve, reject) => source.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
+  }, pngBytes);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+
+  const outline = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      stroke: () => string;
+      strokeWidth: () => number;
+      dash: () => number[];
+      cornerRadius: () => number;
+      getAbsoluteScale: () => { x: number };
+    }> }> } }).Konva;
+    const rect = konva.stages[0].find("Rect").find((shape) => shape.stroke() === "#789b50");
+    if (!rect) return null;
+    const scale = rect.getAbsoluteScale().x;
+    return {
+      scale,
+      strokeWidth: rect.strokeWidth() * scale,
+      dash: rect.dash().map((length) => length * scale),
+      cornerRadius: rect.cornerRadius() * scale,
+    };
+  });
+
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  for (const delta of [0, -700, 1400]) {
+    if (delta !== 0) {
+      await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
+      await page.mouse.wheel(0, delta);
+      if (delta < 0) await expect.poll(async () => (await outline())!.scale).toBeGreaterThan(1);
+      else await expect.poll(async () => (await outline())!.scale).toBeLessThan(1);
+    }
+    for (const [name, cornerRadius] of [["New label, label, Layer 1", 2], ["Image 1, image, Layer 1", 0]] as const) {
+      await page.getByRole("button", { name }).click();
+      await expect.poll(async () => {
+        const result = await outline();
+        return result && {
+          strokeWidth: Number(result.strokeWidth.toFixed(5)),
+          dash: result.dash.map((length) => Number(length.toFixed(5))),
+          cornerRadius: Number(result.cornerRadius.toFixed(5)),
+        };
+      }).toEqual({ strokeWidth: 1, dash: [4, 3], cornerRadius });
+    }
+  }
+});
+
 test("zooms around the mouse wheel position", async ({ page }) => {
   const passiveWheelErrors: string[] = [];
   page.on("console", (message) => {
