@@ -113,6 +113,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .empty-object-list { margin: 0; padding: 5px 3px; color: #77857c; font-size: 10px; }
 .asset-type-note { color: #91a097; font: 9px var(--mono); }
 .properties-section { flex: 1 1 210px; min-height: 145px; padding-top: 13px; overflow-y: auto; }
+.properties-section { scrollbar-width: thin; scrollbar-color: #53665b #202b25; }
+.properties-section::-webkit-scrollbar { width: 8px; }
+.properties-section::-webkit-scrollbar-track { border-radius: 6px; background: #202b25; }
+.properties-section::-webkit-scrollbar-thumb { border: 2px solid #202b25; border-radius: 6px; background: #53665b; }
+.properties-section::-webkit-scrollbar-thumb:hover { background: #8c9f80; }
+@media (forced-colors: active) {
+  .properties-section { scrollbar-color: auto; }
+}
 .properties-section .panel-heading { margin-bottom: 16px; }
 .lock-property { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: #b7c4b8; font-size: 11px; cursor: pointer; }
 .lock-property input { margin: 0; accent-color: var(--accent); }
