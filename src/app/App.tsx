@@ -1,9 +1,10 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { Compass, GripVertical, Hand, Image as ImageIcon, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
+import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import type { CanvasObject, Point } from "../editor/model/document";
+import type { CanvasObject, LabelAlignment, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
@@ -70,6 +71,7 @@ export default function App() {
       text: "New label",
       fontSize: document.styles.label.fontSize,
       color: document.styles.label.color,
+      alignment: document.styles.label.alignment,
     };
     execute({ type: "object.add", object: label });
     setSelectedObjectId(label.id);
@@ -78,7 +80,14 @@ export default function App() {
   function commitTextDraft() {
     if (!selectedLabel || textDraft?.objectId !== selectedLabel.id) return;
     if (textDraft.text !== selectedLabel.text) {
-      execute({ type: "object.update", objectId: selectedLabel.id, updates: { text: textDraft.text } });
+      execute({
+        type: "object.update",
+        objectId: selectedLabel.id,
+        updates: {
+          text: textDraft.text,
+          position: getPositionPreservingLabelAnchor(selectedLabel, textDraft.text),
+        },
+      });
     }
     setTextDraft(null);
   }
@@ -94,6 +103,10 @@ export default function App() {
       objectId: labelId,
       updates: { position: { ...currentLabel.position, [property]: value } },
     });
+  }
+
+  function updateLabelAlignment(labelId: string, alignment: LabelAlignment) {
+    execute({ type: "object.update", objectId: labelId, updates: { alignment } });
   }
 
   function commitRotationDraft() {
@@ -224,6 +237,14 @@ export default function App() {
             {selectedLabel ? (
               <div className="properties-form">
                 <label className="property-field"><span>Text</span><input ref={labelTextInputRef} aria-label="Label text" type="text" value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                <div className="property-field">
+                  <span>Justification</span>
+                  <div className="justification-control" role="group" aria-label="Text justification">
+                    <button className={selectedLabel.alignment === "left" ? "is-active" : ""} type="button" title="Left justification" aria-label="Left justification" aria-pressed={selectedLabel.alignment === "left"} onClick={() => updateLabelAlignment(selectedLabel.id, "left")}><AlignLeft size={15} /></button>
+                    <button className={selectedLabel.alignment === "center" ? "is-active" : ""} type="button" title="Center justification" aria-label="Center justification" aria-pressed={selectedLabel.alignment === "center"} onClick={() => updateLabelAlignment(selectedLabel.id, "center")}><AlignCenter size={15} /></button>
+                    <button className={selectedLabel.alignment === "right" ? "is-active" : ""} type="button" title="Right justification" aria-label="Right justification" aria-pressed={selectedLabel.alignment === "right"} onClick={() => updateLabelAlignment(selectedLabel.id, "right")}><AlignRight size={15} /></button>
+                  </div>
+                </div>
                 <div className="property-row">
                   <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                   <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>

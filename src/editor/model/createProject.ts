@@ -9,7 +9,7 @@ export function createProject(name = "Untitled map"): ProjectDocument {
     objects: [],
     assets: [],
     styles: {
-      label: { fontSize: 18, color: "#26332d" },
+      label: { fontSize: 18, color: "#26332d", alignment: "left" },
       area: { fill: "#a9c7aa", outline: "#47624d" },
       path: { stroke: "#ba6e3d", strokeWidth: 3 },
       image: { opacity: 1 },

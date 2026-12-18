@@ -106,6 +106,63 @@ test("double-clicking a label focuses its text field", async ({ page }) => {
   await expect(textInput).toHaveJSProperty("selectionEnd", "New label".length);
 });
 
+test("label justification options update selection and canvas rendering", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const justification = page.getByRole("group", { name: "Text justification" });
+  const left = page.getByRole("button", { name: "Left justification" });
+  const center = page.getByRole("button", { name: "Center justification" });
+  const right = page.getByRole("button", { name: "Right justification" });
+  const sceneCanvas = page.locator("[data-canvas-host] canvas").first();
+
+  await expect(justification).toBeVisible();
+  await expect(left).toHaveAttribute("aria-pressed", "true");
+  const leftImage = await sceneCanvas.screenshot();
+  await center.click();
+  await expect(center).toHaveAttribute("aria-pressed", "true");
+  const centerImage = await sceneCanvas.screenshot();
+  expect(Buffer.compare(leftImage, centerImage)).not.toBe(0);
+
+  await right.click();
+  await expect(right).toHaveAttribute("aria-pressed", "true");
+  const rightImage = await sceneCanvas.screenshot();
+  expect(Buffer.compare(centerImage, rightImage)).not.toBe(0);
+});
+
+test("right justification keeps the right edge anchored while editing longer text", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+
+  const labelInput = page.getByRole("textbox", { name: "Label text" });
+  await labelInput.fill("Hi");
+  await labelInput.press("Enter");
+  await page.getByRole("button", { name: "Right justification" }).click();
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  const positionY = page.getByRole("spinbutton", { name: "Position Y" });
+  const originalX = Number(await positionX.inputValue());
+  const originalY = Number(await positionY.inputValue());
+  const widths = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("Canvas text measurement unavailable");
+    context.font = '18px "DM Sans"';
+    const width = (text: string) => Math.max(18, context.measureText(text).width) + 20;
+    return { original: width("Hi"), next: width("A much longer label") };
+  });
+
+  await labelInput.fill("A much longer label");
+  await expect(page.getByRole("group", { name: "Map canvas, labels: A much longer label" })).toBeVisible();
+  await labelInput.press("Enter");
+
+  expect(Number(await positionX.inputValue()) + widths.next).toBeCloseTo(originalX + widths.original, 2);
+  expect(Number(await positionY.inputValue())).toBeCloseTo(originalY, 2);
+  await expect(page.getByRole("button", { name: "Right justification" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("outliner lists objects and selects them", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

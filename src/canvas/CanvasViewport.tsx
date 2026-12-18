@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Point, ProjectDocument } from "../editor/model/document";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const gridSpacing = 48;
 
@@ -31,16 +32,6 @@ type CanvasHitEvent = {
 };
 
 const hitLoggingEnabled = new URLSearchParams(globalThis.location.search).get("debugHits") === "1";
-const textMeasurementContext = globalThis.document.createElement("canvas").getContext("2d");
-
-function getLabelCollider(text: string, fontSize: number) {
-  if (textMeasurementContext) textMeasurementContext.font = `${fontSize}px "DM Sans"`;
-  const textWidth = textMeasurementContext?.measureText(text).width ?? text.length * fontSize * 0.7;
-  return {
-    width: Math.max(fontSize, textWidth) + 20,
-    height: Math.max(fontSize * 1.5, 26) + 10,
-  };
-}
 
 function logHitDetection(phase: string, event: CanvasHitEvent, activeTool: Tool, objectId?: string) {
   if (!hitLoggingEnabled) return;
@@ -180,9 +171,10 @@ export default function CanvasViewport({
         const text = draftText?.objectId === label.id ? draftText.text : label.text;
         const rotation = draftRotation?.objectId === label.id ? draftRotation.rotation : label.rotation;
         const collider = getLabelCollider(text, label.fontSize);
+        const labelPosition = getPositionPreservingLabelAnchor(label, text);
         const angle = (-rotation * Math.PI) / 180;
-        const deltaX = position.x - label.position.x;
-        const deltaY = position.y - label.position.y;
+        const deltaX = position.x - labelPosition.x;
+        const deltaY = position.y - labelPosition.y;
         const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle);
         const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
 
@@ -385,7 +377,8 @@ export default function CanvasViewport({
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
               const collider = getLabelCollider(text, object.fontSize);
               const selected = selectedObjectId === object.id;
-              const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
+              const labelPosition = getPositionPreservingLabelAnchor(object, text);
+              const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
 
               return (
                 <Group
@@ -427,8 +420,10 @@ export default function CanvasViewport({
                   )}
                   <Text
                     text={text}
+                    width={collider.width - 20}
                     fontSize={object.fontSize}
                     fontFamily="DM Sans"
+                    align={object.alignment}
                     fill={object.color}
                     listening={false}
                   />

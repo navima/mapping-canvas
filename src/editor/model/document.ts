@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
+const labelAlignmentSchema = z.enum(["left", "center", "right"]).default("left");
 const styleOverridesSchema = z.record(z.string(), z.unknown());
 
 const objectBaseSchema = z.object({
@@ -25,6 +26,7 @@ const labelSchema = objectBaseSchema.extend({
   text: z.string(),
   fontSize: z.number().positive().finite(),
   color: z.string(),
+  alignment: labelAlignmentSchema,
 });
 
 const areaSchema = objectBaseSchema.extend({
@@ -69,7 +71,7 @@ const projectDocumentSchema = z.object({
   objects: z.array(canvasObjectSchema),
   assets: z.array(assetSchema),
   styles: z.object({
-    label: z.object({ fontSize: z.number().positive(), color: z.string() }),
+    label: z.object({ fontSize: z.number().positive(), color: z.string(), alignment: labelAlignmentSchema }),
     area: z.object({ fill: z.string(), outline: z.string() }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
@@ -97,6 +99,7 @@ const projectDocumentSchema = z.object({
 
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>;
 export type CanvasObject = z.infer<typeof canvasObjectSchema>;
+export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;
 

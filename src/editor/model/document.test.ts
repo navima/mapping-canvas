@@ -25,8 +25,32 @@ describe("project document foundation", () => {
       text: "Harbor",
       fontSize: 18,
       color: "#26332d",
+      alignment: "left" as const,
     };
 
     expect(() => applyCommand(project, { type: "object.add", object })).toThrow();
+  });
+
+  it("defaults missing label alignment in older project data", () => {
+    const project = createProject();
+    const legacyProject = {
+      ...project,
+      styles: { ...project.styles, label: { fontSize: 18, color: "#26332d" } },
+      objects: [{
+        id: "legacy-label",
+        type: "label",
+        layerId: project.layers[0].id,
+        position: { x: 0, y: 0 },
+        rotation: 0,
+        zOrder: 0,
+        styleOverrides: {},
+        text: "Old map",
+        fontSize: 18,
+        color: "#26332d",
+      }],
+    };
+
+    expect(parseProjectDocument(legacyProject).objects[0]).toMatchObject({ alignment: "left" });
+    expect(parseProjectDocument(legacyProject).styles.label.alignment).toBe("left");
   });
 });

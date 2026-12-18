@@ -16,6 +16,7 @@ describe("editor history", () => {
       text: "Town",
       fontSize: initial.styles.label.fontSize,
       color: initial.styles.label.color,
+      alignment: initial.styles.label.alignment,
     };
     const withLabel = editorReducer(createEditorState(initial), { type: "execute", command: { type: "object.add", object: label } });
     const moved = editorReducer(withLabel, {
