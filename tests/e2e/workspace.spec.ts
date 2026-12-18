@@ -1,6 +1,81 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+test("tiles label backgrounds and reuses dropped images", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const background = page.getByRole("combobox", { name: "Label background" });
+  const scene = canvas.locator("canvas").first();
+  const original = await scene.screenshot();
+  const pixelBelow = await scene.evaluate((element) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(215, 196, 1, 1).data));
+  await background.selectOption({ label: "Papyrus scroll" });
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  expect(await scene.evaluate((element) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(215, 196, 1, 1).data))).toEqual(pixelBelow);
+
+  await page.locator(".background-drop").evaluate(async (element) => {
+    const tile = document.createElement("canvas");
+    tile.width = 8;
+    tile.height = 8;
+    const context = tile.getContext("2d")!;
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, 4, 8);
+    context.fillStyle = "#0000ff";
+    context.fillRect(4, 0, 4, 8);
+    const blob = await new Promise<Blob>((resolve) => tile.toBlob((result) => resolve(result!), "image/png"));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], "Stripes.png", { type: "image/png" }));
+    element.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(background.locator("option:checked")).toHaveText("Stripes.png");
+  const selectedTile = await background.inputValue();
+  await expect.poll(async () => scene.evaluate((element) => {
+    const context = (element as HTMLCanvasElement).getContext("2d")!;
+    const pixel = (x: number) => Array.from(context.getImageData(x, 167, 1, 1).data).slice(0, 3);
+    return [pixel(211), pixel(215), pixel(219), pixel(223)];
+  })).toEqual([[255, 0, 0], [0, 0, 255], [255, 0, 0], [0, 0, 255]]);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(background).toHaveValue("builtin:paper");
+  await expect(background.getByText("Stripes.png")).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(background).toHaveValue(selectedTile);
+  await canvas.click({ position: { x: 440, y: 300 } });
+  await background.selectOption({ label: "Stripes.png" });
+  await expect(background).toHaveValue(selectedTile);
+});
+
+test("fits label backgrounds to text across alignments", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.evaluate(() => document.fonts.ready);
+  const scene = canvas.locator("canvas").first();
+  const background = page.getByRole("combobox", { name: "Label background" });
+  const textWidth = await page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.font = '18px "DM Sans"';
+    return context.measureText("New label").width;
+  });
+  for (const [alignment, offset] of [["Left", 0], ["Center", 10], ["Right", 20]] as const) {
+    await page.getByRole("button", { name: `${alignment} justification` }).click();
+    const inside = Math.floor(220 + textWidth + offset + 4);
+    const outside = Math.ceil(220 + textWidth + offset + 15);
+    const pixels = () => scene.evaluate((element, positions) => {
+      const context = (element as HTMLCanvasElement).getContext("2d")!;
+      return positions.map((x) => Array.from(context.getImageData(x, 167, 1, 1).data));
+    }, [inside, outside]);
+    const before = await pixels();
+    await background.selectOption({ label: "Papyrus scroll" });
+    await expect.poll(async () => (await pixels())[0]).not.toEqual(before[0]);
+    expect((await pixels())[1]).toEqual(before[1]);
+    await background.selectOption({ label: "None" });
+  }
+});
+
 test("shows pointer coordinates on the canvas only", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

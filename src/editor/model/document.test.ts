@@ -4,6 +4,20 @@ import { createProject } from "./createProject";
 import { parseProjectDocument } from "./document";
 
 describe("project document foundation", () => {
+  it("validates and adds reusable label backgrounds", () => {
+    const project = createProject();
+    const label = {
+      id: "label-1", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+    const withLabel = applyCommand(project, { type: "object.add", object: label });
+    expect(() => applyCommand(withLabel, { type: "object.update", objectId: label.id, updates: { background: { type: "asset", assetId: "missing" } } })).toThrow("Unknown label background asset");
+    const asset = { id: "tile-1", mediaType: "image/webp" as const, width: 16, height: 16, labelBackgroundName: "Tile" };
+    const result = applyCommand(withLabel, { type: "label-background.add", objectId: label.id, asset });
+    expect(result.assets).toEqual([asset]);
+    expect(result.objects[0]).toMatchObject({ background: { type: "asset", assetId: asset.id } });
+  });
   it("rejects labels referencing unavailable fonts and duplicate font ids", () => {
     const project = createProject();
     const label = {

@@ -138,6 +138,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .delete-object:hover { background: #3a2a27; }
 .replace-image { align-self: flex-start; display: flex; align-items: center; gap: 7px; padding: 6px 8px; color: #d3ddd4; border: 1px solid #435449; border-radius: 4px; background: #26342b; font-size: 10px; cursor: pointer; }
 .replace-image:hover { background: #324438; }
+.background-drop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; color: #a7b3aa; border: 1px dashed #53665b; border-radius: 4px; font-size: 10px; }
+.background-drop .replace-image { flex-shrink: 0; }
 .project-settings { flex: 0 0 auto; max-height: 40%; overflow-y: auto; padding: 11px 13px 14px; border-top: 1px solid var(--shell-line); }
 .project-settings .panel-heading { height: 24px; margin-bottom: 8px; }
 .project-settings .panel-title h2 { font-size: 11px; }

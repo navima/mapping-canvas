@@ -35,3 +35,5 @@ Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions
 - `src/project-file`: ZIP archive read/write and project validation.
 
 The initial document has one visible layer, project style defaults, an asset manifest, and an optional scale. Fonts can be added under Project Settings and selected on any label. Project archives store JSON separately from referenced WebP images and imported font bytes. Continue implementation against `project.md` and `technical-architecture.md`.
+
+The built-in papyrus texture is adapted from [ambientCG Paper005](https://ambientcg.com/view?id=Paper005), released under CC0.

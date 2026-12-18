@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { getLabelAnchorOffset, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
 
 const measureByCharacter = (text: string) => text.length * 10;
 
 describe("label text anchoring", () => {
+  it("sizes the background to each text line with padding", () => {
+    expect(getLabelBackgroundHeight("Town", 18)).toBe(28);
+    expect(getLabelBackgroundHeight("Town\nHarbor", 18)).toBe(46);
+    expect(getLabelBackgroundHeight("Town\n", 18)).toBe(46);
+    expect(getLabelBackgroundHeight("Town", 8)).toBe(18);
+  });
   it("measures the widest line instead of combining lines", () => {
     expect(getLabelTextBoxWidth("short\nlongest line\n", 12, measureByCharacter)).toBe(140);
     expect(getLabelTextBoxWidth("\n", 12, measureByCharacter)).toBe(32);

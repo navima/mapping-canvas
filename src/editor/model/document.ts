@@ -5,6 +5,10 @@ export const builtInLabelFonts: readonly string[] = ["DM Sans", "DM Mono", "Danc
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const labelAlignmentSchema = z.enum(["left", "center", "right"]).default("left");
 const labelFontSchema = z.string().min(1);
+const labelBackgroundSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("builtin"), name: z.literal("paper") }),
+  z.object({ type: z.literal("asset"), assetId: z.string().min(1) }),
+]);
 const styleOverridesSchema = z.record(z.string(), z.unknown());
 
 const objectBaseSchema = z.object({
@@ -32,6 +36,7 @@ const labelSchema = objectBaseSchema.extend({
   fontFamily: labelFontSchema.optional(),
   color: z.string(),
   alignment: labelAlignmentSchema,
+  background: labelBackgroundSchema.nullable().optional(),
 });
 
 const areaSchema = objectBaseSchema.extend({
@@ -66,6 +71,7 @@ const assetSchema = z.object({
   mediaType: z.literal("image/webp"),
   width: z.number().positive().finite(),
   height: z.number().positive().finite(),
+  labelBackgroundName: z.string().trim().min(1).optional(),
 });
 
 const fontSchema = z.object({
@@ -122,6 +128,10 @@ const projectDocumentSchema = z.object({
     if (object.type === "label" && object.fontFamily && !builtInLabelFonts.includes(object.fontFamily) && !fontIds.has(object.fontFamily)) {
       context.addIssue({ code: "custom", message: `Unknown font: ${object.fontFamily}`, path: ["objects", index, "fontFamily"] });
     }
+    const backgroundAssetId = object.type === "label" && object.background?.type === "asset" ? object.background.assetId : null;
+    if (backgroundAssetId && !project.assets.some((asset) => asset.id === backgroundAssetId && asset.labelBackgroundName)) {
+      context.addIssue({ code: "custom", message: `Unknown label background asset: ${backgroundAssetId}`, path: ["objects", index, "background"] });
+    }
   }
 });
 
@@ -132,6 +142,7 @@ export type ProjectAsset = z.infer<typeof assetSchema>;
 export type ProjectFont = z.infer<typeof fontSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type LabelFont = z.infer<typeof labelFontSchema>;
+export type LabelBackground = z.infer<typeof labelBackgroundSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;

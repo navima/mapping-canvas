@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelBackground, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   position?: Point;
@@ -10,6 +10,7 @@ export type CanvasObjectUpdates = {
   fontFamily?: LabelFont;
   color?: string;
   alignment?: LabelAlignment;
+  background?: LabelBackground | null;
   opacity?: number;
   width?: number;
   height?: number;
@@ -25,12 +26,23 @@ export type EditorCommand =
   | { type: "object.add"; object: CanvasObject }
   | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
+  | { type: "label-background.add"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
   | { type: "font.add"; font: ProjectFont }
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "label-background.add") {
+    const object = document.objects.find((item) => item.id === command.objectId);
+    if (!object || object.type !== "label") throw new Error(`Unknown label: ${command.objectId}`);
+    if (document.assets.some((asset) => asset.id === command.asset.id)) throw new Error(`Asset already exists: ${command.asset.id}`);
+    return parseProjectDocument({
+      ...document,
+      assets: [...document.assets, command.asset],
+      objects: document.objects.map((item) => item.id === object.id ? { ...object, background: { type: "asset", assetId: command.asset.id } } : item),
+    });
+  }
   if (command.type === "font.add") {
     return parseProjectDocument({ ...document, fonts: [...(document.fonts ?? []), command.font] });
   }

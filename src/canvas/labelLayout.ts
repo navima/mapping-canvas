@@ -32,6 +32,10 @@ export function getLabelCollider(text: string, fontSize: number, fontFamily?: La
   };
 }
 
+export function getLabelBackgroundHeight(text: string, fontSize: number): number {
+  return text.split("\n").length * fontSize + 10;
+}
+
 export function getLabelAnchorOffset(alignment: LabelAlignment, textBoxWidth: number): number {
   if (alignment === "right") return textBoxWidth;
   if (alignment === "center") return textBoxWidth / 2;

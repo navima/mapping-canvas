@@ -5,6 +5,22 @@ import { createProject } from "../editor/model/createProject";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
+  it("round-trips reusable label background assets", async () => {
+    const project = createProject();
+    const asset = { id: "tile-1", mediaType: "image/webp" as const, width: 8, height: 8, labelBackgroundName: "Tile.png" };
+    const label = {
+      id: "label-1", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const,
+      background: { type: "asset" as const, assetId: asset.id },
+    };
+    const document = { ...project, assets: [asset], objects: [label] };
+    const source = new AssetStore();
+    source.set(asset.id, new Blob([new Uint8Array([1, 2, 3])], { type: "image/webp" }));
+    const restored = new AssetStore();
+    expect(await readProjectArchive(await writeProjectArchive(document, source), restored)).toEqual(document);
+    expect(restored.get(asset.id)?.size).toBe(3);
+  });
   it("round-trips labels using bundled cursive and sci-fi fonts", async () => {
     const project = createProject();
     const document = { ...project, objects: ["Dancing Script", "Orbitron"].map((fontFamily, index) => ({

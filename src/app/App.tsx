@@ -36,6 +36,7 @@ export default function App() {
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
   const labelTextInputRef = useRef<HTMLTextAreaElement>(null);
   const replacementInputRef = useRef<HTMLInputElement>(null);
+  const backgroundInputRef = useRef<HTMLInputElement>(null);
   const fontImportingRef = useRef(false);
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
@@ -207,6 +208,19 @@ export default function App() {
       assetStore.set(imported.asset.id, imported.data);
       execute({ type: "image.replace", objectId, asset: imported.asset });
       setImageImportStatus("Image replaced");
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
+    }
+  }
+
+  async function importLabelBackground(file: File, objectId: string) {
+    const projectId = document.id;
+    try {
+      const imported = await importImageFile(file);
+      if (documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === objectId && object.type === "label")) return;
+      assetStore.set(imported.asset.id, imported.data);
+      execute({ type: "label-background.add", objectId, asset: { ...imported.asset, labelBackgroundName: file.name } });
+      setImageImportStatus(`Added background ${file.name}`);
     } catch (error) {
       setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
     }
@@ -460,6 +474,19 @@ export default function App() {
                 <label className="property-field"><span>Text</span><textarea ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} /></label>
                 <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>
                 <label className="property-field"><span>Font size</span><input key={`${selectedLabel.id}-size-${selectedLabel.fontSize}`} type="number" min="0" step="any" defaultValue={selectedLabel.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                <label className="property-field"><span>Background</span><select aria-label="Label background" value={selectedLabel.background?.type === "builtin" ? "builtin:paper" : selectedLabel.background?.type === "asset" ? selectedLabel.background.assetId : "none"} onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  execute({ type: "object.update", objectId: selectedLabel.id, updates: { background: value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value } } });
+                }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</select></label>
+                <div className="background-drop" onDragOver={(event) => { if (Array.from(event.dataTransfer.types).includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={(event) => {
+                  event.preventDefault();
+                  const file = event.dataTransfer.files[0];
+                  if (file) void trackImageOperation(() => importLabelBackground(file, selectedLabel.id));
+                }}>
+                  <span>Drop background image</span>
+                  <input ref={backgroundInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose label background image" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void trackImageOperation(() => importLabelBackground(file, selectedLabel.id)); }} />
+                  <button className="replace-image" type="button" onClick={() => backgroundInputRef.current?.click()}><ImagePlus size={14} />Choose image</button>
+                </div>
                 <div className="property-field">
                   <span>Justification</span>
                   <div className="justification-control" role="group" aria-label="Text justification">

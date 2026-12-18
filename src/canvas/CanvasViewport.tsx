@@ -1,13 +1,40 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
-import type { Point, ProjectDocument } from "../editor/model/document";
+import type { LabelBackground, Point, ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
+import papyrus from "../assets/papyrus.jpg";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { getLabelAnchorOffset, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const gridSpacing = 48;
 const measurementEpsilon = 1;
+
+function LabelBackgroundPattern({ background, assetStore, x, width, height }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number }) {
+  const blob = background.type === "asset" ? assetStore.get(background.assetId) : undefined;
+  const [loaded, setLoaded] = useState<{ source: Blob | string; image: HTMLImageElement } | null>(null);
+  const source = background.type === "builtin" ? papyrus : blob;
+  useEffect(() => {
+    if (!source) return;
+    let active = true;
+    const url = typeof source === "string" ? source : URL.createObjectURL(source);
+    const image = new window.Image();
+    image.onload = () => { if (active) setLoaded({ source, image }); };
+    image.src = url;
+    return () => { active = false; if (typeof source !== "string") URL.revokeObjectURL(url); };
+  }, [source]);
+
+  const image = loaded && loaded.source === source ? loaded.image : null;
+  if (!image) return null;
+  return (
+    <Group listening={false}>
+      <Rect x={x} y={-5} width={width} height={height} fillPatternImage={image} fillPatternRepeat="repeat" />
+      {background.type === "builtin" && [x, x + width - 5].map((edge) => (
+        <Rect key={edge} x={edge} y={-5} width={5} height={height} cornerRadius={2} stroke="#9e784b" strokeWidth={0.5} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: 5, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
+      ))}
+    </Group>
+  );
+}
 
 type Tool = "select" | "label" | "pan" | "measure";
 type PointerInteraction = {
@@ -542,6 +569,7 @@ export default function CanvasViewport({
                     }}
                     cornerRadius={2}
                   />
+                  {object.background && <LabelBackgroundPattern background={object.background} assetStore={assetStore} x={-10 + getLabelAnchorOffset(object.alignment, 20)} width={collider.width - 20} height={getLabelBackgroundHeight(text, object.fontSize)} />}
                   {selected && (
                     <Rect
                       x={-10}
