@@ -28,6 +28,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .project-title { margin: 0 auto; display: flex; align-items: center; gap: 9px; color: #d3ddd5; font-size: 12px; }
 .project-dot, .status-led { width: 7px; height: 7px; border-radius: 50%; background: #9dc96b; }
 .save-state { margin-left: 5px; padding-left: 13px; border-left: 1px solid #3b4941; color: var(--muted); font-size: 11px; }
+.top-actions { display: flex; align-items: center; gap: 3px; }
 .top-action, .small-icon-button { display: grid; place-items: center; color: #a7b3aa; border: 0; background: transparent; cursor: pointer; }
 .top-action { width: 30px; height: 30px; border-radius: 5px; }
 .top-action:hover, .small-icon-button:hover { color: var(--accent); background: #2a362f; }
@@ -161,6 +162,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .font-list li + li { margin-top: 4px; }
 .font-status { display: block; margin: 0 13px 8px; color: #b7c4b8; font-size: 10px; overflow-wrap: anywhere; }
 .project-font-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.project-file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .inspector > .font-list { margin: 0 13px 8px; }
 .scale-value { color: #c3cec5; font-size: 11px; }
 .scale-input-field { min-width: 0; display: flex; align-items: center; gap: 7px; color: #91a097; font: 10px var(--mono); }

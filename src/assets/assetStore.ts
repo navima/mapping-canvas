@@ -12,4 +12,9 @@ export class AssetStore {
   delete(id: string): boolean {
     return this.assets.delete(id);
   }
+
+  replaceWith(source: AssetStore): void {
+    this.assets.clear();
+    for (const [id, data] of source.assets) this.assets.set(id, data);
+  }
 }

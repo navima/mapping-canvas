@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -9,6 +9,7 @@ import type { EditorCommand } from "../editor/commands/applyCommand";
 import { builtInLabelFonts, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
+import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
 
 type Tool = "select" | "label" | "pan" | "measure";
 
@@ -32,12 +33,14 @@ export default function App() {
   const [pendingImageOperations, setPendingImageOperations] = useState(0);
   const [fontImportStatus, setFontImportStatus] = useState<string | null>(null);
   const [isImportingFont, setIsImportingFont] = useState(false);
+  const [isLoadingProject, setIsLoadingProject] = useState(false);
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
   const labelTextInputRef = useRef<HTMLTextAreaElement>(null);
   const replacementInputRef = useRef<HTMLInputElement>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
+  const projectInputRef = useRef<HTMLInputElement>(null);
   const fontImportingRef = useRef(false);
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
@@ -120,6 +123,60 @@ export default function App() {
       await operation();
     } finally {
       setPendingImageOperations((count) => count - 1);
+    }
+  }
+
+  async function saveProject() {
+    try {
+      const archive = await writeProjectArchive(document, assetStore);
+      const url = URL.createObjectURL(archive);
+      const link = globalThis.document.createElement("a");
+      const safeName = document.name
+        .replace(/[<>:"/\\|?*]/g, "_")
+        .split("")
+        .filter((character) => character.charCodeAt(0) >= 32)
+        .join("")
+        .trim() || "map";
+      link.href = url;
+      link.download = `${safeName}.maproj`;
+      globalThis.document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setImageImportStatus("Project saved");
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? error.message : "Unable to save project");
+    }
+  }
+
+  async function loadProject(file: File) {
+    if (isLoadingProject || pendingImageOperations > 0 || isImportingFont) return;
+    setIsLoadingProject(true);
+    const restoredAssets = new AssetStore();
+    try {
+      const loadedDocument = await readProjectArchive(file, restoredAssets);
+      const loadedFaces = await Promise.all((loadedDocument.fonts ?? []).map(async (font) => {
+        const data = restoredAssets.get(font.id);
+        if (!data) throw new Error(`Missing font data for: ${font.id}`);
+        return new FontFace(font.id, await data.arrayBuffer()).load();
+      }));
+      assetStore.replaceWith(restoredAssets);
+      loadedFaces.forEach((face) => globalThis.document.fonts.add(face));
+      dispatch({ type: "reset", document: loadedDocument });
+      defaultLayers.current = {
+        image: loadedDocument.layers[0].id,
+        label: loadedDocument.layers[loadedDocument.layers.length - 1].id,
+      };
+      setSelectedObjectId(null);
+      setTextDraft(null);
+      setRotationDraft(null);
+      setCamera({ x: 0, y: 0, scale: 1 });
+      setImageImportStatus(`Loaded ${file.name}`);
+      setFontImportStatus(null);
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? error.message : `Unable to load ${file.name}`);
+    } finally {
+      setIsLoadingProject(false);
     }
   }
 
@@ -338,11 +395,24 @@ export default function App() {
         <div className="project-title">
           <span className="project-dot" />
           <span>{document.name}</span>
-          <span className="save-state">Saved locally</span>
+          <span className="save-state">.maproj</span>
         </div>
-        <button className="top-action" type="button" title="Project settings" aria-label="Project settings" aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
-          <Settings2 size={17} />
-        </button>
+        <div className="top-actions">
+          <button className="top-action" type="button" title="Open project" aria-label="Open project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => projectInputRef.current?.click()}>
+            <FolderOpen size={16} />
+          </button>
+          <button className="top-action" type="button" title="Save project" aria-label="Save project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => void saveProject()}>
+            <Save size={16} />
+          </button>
+          <button className="top-action" type="button" title="Project settings" aria-label="Project settings" aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
+            <Settings2 size={17} />
+          </button>
+        </div>
+        <input ref={projectInputRef} className="project-file-input" type="file" accept=".maproj,application/zip" aria-label="Open project file" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void loadProject(file);
+        }} />
       </header>
 
       <div className="work-area" id="workspace">

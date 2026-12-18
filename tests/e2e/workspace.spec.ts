@@ -259,6 +259,35 @@ test("imports a dropped project font", async ({ page }) => {
   await expect(font.locator("option:checked")).toHaveText("Dropped Map");
 });
 
+test("saves and reopens a self-contained project file", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const labelText = page.getByRole("textbox", { name: "Label text" });
+  await labelText.fill("Harbor");
+  await labelText.blur();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("Untitled map.maproj");
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+
+  await page.getByRole("button", { name: "Delete selected object" }).click();
+  await expect(page.getByText("0 objects")).toBeVisible();
+  await page.getByLabel("Open project file").setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: readFileSync(projectPath!),
+  });
+
+  await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("Loaded Untitled map.maproj");
+});
+
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {
   await page.goto("/");
   const canvasHost = page.locator("[data-canvas-host]");
