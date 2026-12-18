@@ -39,6 +39,7 @@ export type EditorCommand =
   | { type: "label-archetype.add"; archetype: LabelArchetype }
   | { type: "label-archetype.update"; archetypeId: string; updates: Partial<Pick<LabelArchetype, "name" | "parentId">> & { style?: LabelStyle } }
   | { type: "label-archetype.style-reset"; archetypeId: string; property: keyof LabelStyle }
+  | { type: "canvas.update"; background: string }
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
@@ -159,6 +160,10 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       index === objectIndex ? { ...object, ...command.updates } as CanvasObject : object,
     );
     return parseProjectDocument({ ...document, objects });
+  }
+
+  if (command.type === "canvas.update") {
+    return parseProjectDocument({ ...document, canvas: { ...document.canvas, background: command.background } });
   }
 
   if (command.type === "scale.set") {

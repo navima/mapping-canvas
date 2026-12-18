@@ -747,6 +747,10 @@ export default function App() {
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
               <button className="small-icon-button" type="button" title="Close project settings" aria-label="Close project settings" onClick={() => setIsProjectSettingsOpen(false)}><X size={15} /></button>
             </div>
+            <div className="setting-item">
+              <span className="setting-name">Canvas</span>
+              <label className="property-field"><span>Background</span><input aria-label="Canvas background color" type="color" value={document.canvas.background} onChange={(event) => execute({ type: "canvas.update", background: event.currentTarget.value })} /></label>
+            </div>
             <div className="setting-item label-default-setting">
               <span className="setting-name">Default label</span>
               <label className="property-field"><span>Font</span><select value={document.styles.label.fontFamily ?? "DM Sans"} onChange={(event) => updateProjectLabelDefault("fontFamily", event.currentTarget.value)}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>

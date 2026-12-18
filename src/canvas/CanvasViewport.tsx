@@ -7,7 +7,6 @@ import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTran
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
-const gridSpacing = 48;
 const measurementEpsilon = 1;
 
 function LabelBackgroundPattern({ background, assetStore, x, width, height }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number }) {
@@ -178,18 +177,6 @@ export default function CanvasViewport({
     return () => container.removeEventListener("wheel", handleWheel);
   }, [onCameraChange]);
 
-  const gridOrigin = {
-    x: Math.floor(-camera.x / camera.scale / gridSpacing) * gridSpacing,
-    y: Math.floor(-camera.y / camera.scale / gridSpacing) * gridSpacing,
-  };
-  const verticalLines = Array.from({ length: Math.ceil(size.width / (gridSpacing * camera.scale)) + 2 }, (_, index) => {
-    const x = gridOrigin.x + index * gridSpacing;
-    return <Line key={`v-${index}`} points={[x, 0, x, size.height]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
-  });
-  const horizontalLines = Array.from({ length: Math.ceil(size.height / (gridSpacing * camera.scale)) + 2 }, (_, index) => {
-    const y = gridOrigin.y + index * gridSpacing;
-    return <Line key={`h-${index}`} points={[0, y, size.width, y]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
-  });
   const renderObjects = document.layers.flatMap((layer) =>
     layer.visible
       ? document.objects
@@ -503,6 +490,7 @@ export default function CanvasViewport({
         const bounds = event.currentTarget.getBoundingClientRect();
         onDropFiles?.(files, toProjectPosition({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }));
       }}
+      style={{ backgroundColor: document.canvas.background }}
       onContextMenu={(event) => event.preventDefault()}
       onAuxClick={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
@@ -529,8 +517,6 @@ export default function CanvasViewport({
         >
           <Layer>
             <Group x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
-              {verticalLines}
-              {horizontalLines}
               {renderObjects.map((object) => {
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;

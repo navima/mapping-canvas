@@ -4,6 +4,17 @@ import { createProject } from "./createProject";
 import { parseProjectDocument, resolveLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("stores a default canvas background and applies canvas updates", () => {
+    const project = createProject();
+    expect(project.canvas.background).toBe("#e9eaec");
+
+    const legacy = parseProjectDocument({ ...project, canvas: undefined });
+    expect(legacy.canvas.background).toBe("#e9eaec");
+
+    const updated = applyCommand(project, { type: "canvas.update", background: "#d8dde2" });
+    expect(updated.canvas.background).toBe("#d8dde2");
+  });
+
   it("validates and adds reusable label backgrounds", () => {
     const project = createProject();
     const label = {
