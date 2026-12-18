@@ -161,6 +161,28 @@ test("pans the canvas without changing project coordinates", async ({ page }) =>
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("155");
 });
 
+test("right-button drag pans while Add Label remains active", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const addLabel = page.getByRole("button", { name: "Add label" });
+  await addLabel.click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 185, bounds!.y + 145);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(bounds!.x + 255, bounds!.y + 190);
+  await page.mouse.up({ button: "right" });
+
+  await expect(addLabel).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 250, y: 185 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
+});
+
 test("zooms around the mouse wheel position", async ({ page }) => {
   const passiveWheelErrors: string[] = [];
   page.on("console", (message) => {

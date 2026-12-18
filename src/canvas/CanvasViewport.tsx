@@ -195,7 +195,9 @@ export default function CanvasViewport({
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const rightButtonPan = event.pointerType === "mouse" && event.button === 2;
+    if (event.pointerType === "mouse" && event.button !== 0 && !rightButtonPan) return;
+    const interactionTool = rightButtonPan ? "pan" : activeTool;
     const screenPosition = getCanvasPosition(event);
     if (event.pointerType === "touch") {
       activeTouchPointersRef.current.set(event.pointerId, screenPosition);
@@ -227,18 +229,18 @@ export default function CanvasViewport({
 
     const projectPosition = toProjectPosition(screenPosition);
     const hitLabel = findLabelAtPoint(projectPosition);
-    logPointerHitDetection("pointerdown:manual-hit", activeTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
+    logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
     interactionRef.current = {
       pointerId: event.pointerId,
-      tool: activeTool,
+      tool: interactionTool,
       start: screenPosition,
-      objectId: activeTool === "select" ? hitLabel?.id ?? null : null,
-      origin: activeTool === "select" && hitLabel ? hitLabel.position : null,
+      objectId: interactionTool === "select" ? hitLabel?.id ?? null : null,
+      origin: interactionTool === "select" && hitLabel ? hitLabel.position : null,
       cameraOrigin: camera,
       moved: false,
     };
-    if (activeTool === "select" && hitLabel) onSelect(hitLabel.id);
-    if (activeTool === "pan") setIsPanning(true);
+    if (interactionTool === "select" && hitLabel) onSelect(hitLabel.id);
+    if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -350,6 +352,7 @@ export default function CanvasViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onContextMenu={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
         if (activeTool !== "select") return;
         const bounds = event.currentTarget.getBoundingClientRect();
