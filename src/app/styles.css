@@ -38,8 +38,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .save-state { margin-left: 5px; padding-left: 13px; border-left: 1px solid #3b4941; color: var(--muted); font-size: 11px; }
 .top-actions { display: flex; align-items: center; gap: 3px; }
 .top-action, .small-icon-button { display: grid; place-items: center; color: #a7b3aa; border: 0; background: transparent; cursor: pointer; }
-.top-action { width: 30px; height: 30px; border-radius: 5px; }
-.top-action:hover, .small-icon-button:hover { color: var(--accent); background: #2a362f; }
+.top-action { width: 30px; height: 30px; border: 1px solid transparent; border-radius: 6px; }
+.top-action:hover, .small-icon-button:hover { color: var(--text); background: #29352e; }
+.top-action.is-active { color: var(--accent); border-color: #45563f; background: #29362a; }
 .work-area { flex: 1; min-height: 0; display: flex; }
 .tool-rail { width: 54px; flex: 0 0 54px; display: flex; align-items: center; flex-direction: column; gap: 10px; padding: 14px 0; border-right: 1px solid var(--shell-line); background: var(--shell); }
 .tool-group { display: flex; flex-direction: column; gap: 5px; }

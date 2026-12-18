@@ -540,10 +540,10 @@ export default function App() {
           <button className="top-action" type="button" title="Save project" aria-label="Save project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => void saveProject()}>
             <Save size={16} />
           </button>
-          <button className="top-action" type="button" title="Project settings" aria-label="Project settings" aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
+          <button className={`top-action${isProjectSettingsOpen ? " is-active" : ""}`} type="button" title={isProjectSettingsOpen ? "Close project settings" : "Open project settings"} aria-label={isProjectSettingsOpen ? "Close project settings" : "Open project settings"} aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
             <Settings2 size={17} />
           </button>
-          <button className="top-action" type="button" title="Label archetypes" aria-label="Label archetypes" aria-expanded={isLabelArchetypesOpen} aria-controls={isLabelArchetypesOpen ? "label-archetypes" : undefined} onClick={() => setIsLabelArchetypesOpen((isOpen) => !isOpen)}>
+          <button className={`top-action${isLabelArchetypesOpen ? " is-active" : ""}`} type="button" title={isLabelArchetypesOpen ? "Close label archetypes" : "Open label archetypes"} aria-label={isLabelArchetypesOpen ? "Close label archetypes" : "Open label archetypes"} aria-expanded={isLabelArchetypesOpen} aria-controls={isLabelArchetypesOpen ? "label-archetypes" : undefined} onClick={() => setIsLabelArchetypesOpen((isOpen) => !isOpen)}>
             <ALargeSmall size={17} />
           </button>
         </div>
