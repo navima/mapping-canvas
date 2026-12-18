@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   position?: Point;
@@ -27,9 +27,14 @@ export type EditorCommand =
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
+  | { type: "font.add"; font: ProjectFont }
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "font.add") {
+    return parseProjectDocument({ ...document, fonts: [...(document.fonts ?? []), command.font] });
+  }
+
   if (command.type === "object.add") {
     if (document.objects.some((object) => object.id === command.object.id)) {
       throw new Error(`Object already exists: ${command.object.id}`);

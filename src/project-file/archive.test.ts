@@ -5,12 +5,46 @@ import { createProject } from "../editor/model/createProject";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
+  it("round-trips labels using bundled cursive and sci-fi fonts", async () => {
+    const project = createProject();
+    const document = { ...project, objects: ["Dancing Script", "Orbitron"].map((fontFamily, index) => ({
+      id: `label-${index}`, type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: index, styleOverrides: {},
+      text: "Town", fontSize: 18, fontFamily, color: "#26332d", alignment: "left" as const,
+    })) };
+    await expect(readProjectArchive(await writeProjectArchive(document))).resolves.toEqual(document);
+  });
+
+  it("round-trips embedded project fonts and label references", async () => {
+    const project = createProject();
+    const font = { id: "project-font-1", name: "Map Font", format: "woff2" as const };
+    const label = {
+      id: "label-1", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, fontFamily: font.id, color: "#26332d", alignment: "left" as const,
+    };
+    const document = { ...project, fonts: [font], objects: [label] };
+    const source = new AssetStore();
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    source.set(font.id, new Blob([bytes]));
+    const archive = await writeProjectArchive(document, source);
+    const restored = new AssetStore();
+    expect(await readProjectArchive(archive, restored)).toEqual(document);
+    expect(restored.get(font.id)?.size).toBe(bytes.length);
+    const zippedFont = await (await JSZip.loadAsync(archive)).file(`fonts/${font.id}.woff2`)!.async("uint8array");
+    expect(Array.from(zippedFont)).toEqual(Array.from(bytes));
+    await expect(writeProjectArchive(document)).rejects.toThrow("Missing font data");
+    const incomplete = await JSZip.loadAsync(archive);
+    incomplete.remove(`fonts/${font.id}.woff2`);
+    await expect(readProjectArchive(await incomplete.generateAsync({ type: "blob" }))).rejects.toThrow("unexpected or missing files");
+  });
+
   it("round-trips the versioned project document", async () => {
     const project = createProject("North coast");
     const document = { ...project, objects: [{
       id: "label-1", type: "label" as const, layerId: project.layers[0].id,
       position: { x: 10, y: 20 }, rotation: 0, zOrder: 0, styleOverrides: {},
-      text: "North coast", fontSize: 18, fontFamily: "DM Mono" as const,
+      text: "North\n\ncoast", fontSize: 36.5, fontFamily: "DM Mono" as const,
       color: "#26332d", alignment: "left" as const,
     }] };
     const archive = await writeProjectArchive(document);

@@ -4,6 +4,18 @@ import { createProject } from "./createProject";
 import { parseProjectDocument } from "./document";
 
 describe("project document foundation", () => {
+  it("rejects labels referencing unavailable fonts and duplicate font ids", () => {
+    const project = createProject();
+    const label = {
+      id: "label-1", type: "label", layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, fontFamily: "project-font-1", color: "#26332d", alignment: "left",
+    };
+    const font = { id: "project-font-1", name: "Map Font", format: "woff2" };
+    expect(() => parseProjectDocument({ ...project, objects: [label] })).toThrow("Unknown font");
+    expect(() => parseProjectDocument({ ...project, fonts: [font, font] })).toThrow("Duplicate font id");
+  });
+
   it("creates a valid empty project with one visible layer", () => {
     const project = createProject("Field notes");
 

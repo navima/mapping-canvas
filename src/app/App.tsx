@@ -6,7 +6,7 @@ import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import type { CanvasObject, ImageObject, LabelAlignment, LabelFont, Point } from "../editor/model/document";
+import { builtInLabelFonts, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
@@ -28,11 +28,15 @@ export default function App() {
   const [assetStore] = useState(() => new AssetStore());
   const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
   const [pendingImageOperations, setPendingImageOperations] = useState(0);
+  const [fontImportStatus, setFontImportStatus] = useState<string | null>(null);
+  const [isImportingFont, setIsImportingFont] = useState(false);
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
-  const labelTextInputRef = useRef<HTMLInputElement>(null);
+  const labelTextInputRef = useRef<HTMLTextAreaElement>(null);
   const replacementInputRef = useRef<HTMLInputElement>(null);
+  const fontImportingRef = useRef(false);
+  const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
@@ -113,6 +117,37 @@ export default function App() {
       await operation();
     } finally {
       setPendingImageOperations((count) => count - 1);
+    }
+  }
+
+  async function importFont(file: File) {
+    if (fontImportingRef.current) return;
+    const match = /^(.*)\.(woff2?|ttf|otf)$/i.exec(file.name);
+    if (!match || !match[1].trim()) {
+      setFontImportStatus("Choose a WOFF, WOFF2, TTF, or OTF font");
+      return;
+    }
+    const projectId = document.id;
+    const font = { id: `project-font-${crypto.randomUUID()}`, name: match[1].trim(), format: match[2].toLowerCase() as "woff" | "woff2" | "ttf" | "otf" };
+    fontImportingRef.current = true;
+    setIsImportingFont(true);
+    try {
+      const face = new FontFace(font.id, await file.arrayBuffer());
+      await face.load();
+      if (documentRef.current.id !== projectId) return;
+      if ([...builtInLabelFonts, ...(documentRef.current.fonts ?? []).map((item) => item.name)].some((name) => name.toLowerCase() === font.name.toLowerCase())) {
+        setFontImportStatus(`Font ${font.name} already exists`);
+        return;
+      }
+      globalThis.document.fonts.add(face);
+      assetStore.set(font.id, file);
+      execute({ type: "font.add", font });
+      setFontImportStatus(`Added ${font.name}`);
+    } catch {
+      setFontImportStatus(`Unable to load ${file.name}`);
+    } finally {
+      fontImportingRef.current = false;
+      setIsImportingFont(false);
     }
   }
 
@@ -206,6 +241,30 @@ export default function App() {
 
   function updateLabelAlignment(labelId: string, alignment: LabelAlignment) {
     execute({ type: "object.update", objectId: labelId, updates: { alignment } });
+  }
+
+  function updateLabelFontSize(labelId: string, rawValue: string): boolean {
+    const value = Number(rawValue);
+    const label = document.objects.find((object) => object.id === labelId);
+    if (!rawValue.trim() || !Number.isFinite(value) || value <= 0 || label?.type !== "label") return false;
+    if (value !== label.fontSize) {
+      execute({ type: "object.update", objectId: labelId, updates: { fontSize: value, position: getPositionPreservingLabelAnchor(label, label.text, undefined, value) } });
+    }
+    return true;
+  }
+
+  async function updateLabelFont(labelId: string, fontFamily: LabelFont) {
+    const request = ++fontSelectionRef.current;
+    const projectId = document.id;
+    try {
+      if (fontFamily === "Dancing Script" || fontFamily === "Orbitron") {
+        await globalThis.document.fonts.load(`18px "${fontFamily}"`);
+      }
+      if (request !== fontSelectionRef.current || documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === labelId && object.type === "label")) return;
+      execute({ type: "object.update", objectId: labelId, updates: { fontFamily } });
+    } catch {
+      setFontImportStatus(`Unable to load ${fontFamily}`);
+    }
   }
 
   function updateImagePosition(imageId: string, axis: "x" | "y", rawValue: string) {
@@ -380,8 +439,9 @@ export default function App() {
             )}
             {selectedLabel ? (
               <div className="properties-form">
-                <label className="property-field"><span>Text</span><input ref={labelTextInputRef} aria-label="Label text" type="text" value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
-                <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => execute({ type: "object.update", objectId: selectedLabel.id, updates: { fontFamily: event.currentTarget.value as LabelFont } })}><option value="DM Sans">DM Sans</option><option value="DM Mono">DM Mono</option></select></label>
+                <label className="property-field"><span>Text</span><textarea ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} /></label>
+                <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>
+                <label className="property-field"><span>Font size</span><input key={`${selectedLabel.id}-size-${selectedLabel.fontSize}`} type="number" min="0" step="any" defaultValue={selectedLabel.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                 <div className="property-field">
                   <span>Justification</span>
                   <div className="justification-control" role="group" aria-label="Text justification">
@@ -429,6 +489,12 @@ export default function App() {
           <section className="project-settings" aria-labelledby="project-settings-heading">
             <div className="panel-heading">
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
+            </div>
+            <div className="setting-item font-setting">
+              <span className="setting-name">Fonts</span>
+              <label className="font-import">{isImportingFont ? "Loading font..." : "Add font"}<input type="file" accept=".woff,.woff2,.ttf,.otf" aria-label="Add project font" disabled={isImportingFont} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void importFont(file); }} /></label>
+              {(document.fonts?.length ?? 0) > 0 && <ul className="font-list">{document.fonts?.map((font) => <li key={font.id}>{font.name}</li>)}</ul>}
+              {fontImportStatus && <span className="font-status" role="status">{fontImportStatus}</span>}
             </div>
             <div className="setting-item">
               <span className="setting-name">Scale</span>

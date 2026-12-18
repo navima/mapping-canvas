@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+export const builtInLabelFonts: readonly string[] = ["DM Sans", "DM Mono", "Dancing Script", "Orbitron"];
+
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const labelAlignmentSchema = z.enum(["left", "center", "right"]).default("left");
-const labelFontSchema = z.enum(["DM Sans", "DM Mono"]);
+const labelFontSchema = z.string().min(1);
 const styleOverridesSchema = z.record(z.string(), z.unknown());
 
 const objectBaseSchema = z.object({
@@ -66,6 +68,12 @@ const assetSchema = z.object({
   height: z.number().positive().finite(),
 });
 
+const fontSchema = z.object({
+  id: z.string().regex(/^project-font-[\w-]+$/),
+  name: z.string().trim().min(1),
+  format: z.enum(["woff", "woff2", "ttf", "otf"]),
+});
+
 const scaleCalibrationSchema = z.object({
   canvasDistance: z.number().positive().finite(),
   meters: z.number().positive().finite(),
@@ -78,6 +86,7 @@ const projectDocumentSchema = z.object({
   layers: z.array(layerSchema).min(1),
   objects: z.array(canvasObjectSchema),
   assets: z.array(assetSchema),
+  fonts: z.array(fontSchema).optional(),
   styles: z.object({
     label: z.object({ fontSize: z.number().positive(), color: z.string(), alignment: labelAlignmentSchema }),
     area: z.object({ fill: z.string(), outline: z.string() }),
@@ -89,6 +98,14 @@ const projectDocumentSchema = z.object({
   const layerIds = new Set(project.layers.map((layer) => layer.id));
   const assetIds = new Set(project.assets.map((asset) => asset.id));
   const objectIds = new Set<string>();
+  const fontIds = new Set<string>();
+
+  for (const [index, font] of (project.fonts ?? []).entries()) {
+    if (fontIds.has(font.id) || assetIds.has(font.id)) {
+      context.addIssue({ code: "custom", message: `Duplicate font id: ${font.id}`, path: ["fonts", index, "id"] });
+    }
+    fontIds.add(font.id);
+  }
 
   for (const [index, object] of project.objects.entries()) {
     if (objectIds.has(object.id)) {
@@ -102,6 +119,9 @@ const projectDocumentSchema = z.object({
     if (object.type === "image" && !assetIds.has(object.assetId)) {
       context.addIssue({ code: "custom", message: `Unknown asset id: ${object.assetId}`, path: ["objects", index, "assetId"] });
     }
+    if (object.type === "label" && object.fontFamily && !builtInLabelFonts.includes(object.fontFamily) && !fontIds.has(object.fontFamily)) {
+      context.addIssue({ code: "custom", message: `Unknown font: ${object.fontFamily}`, path: ["objects", index, "fontFamily"] });
+    }
   }
 });
 
@@ -109,6 +129,7 @@ export type ProjectDocument = z.infer<typeof projectDocumentSchema>;
 export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type ImageObject = z.infer<typeof imageSchema>;
 export type ProjectAsset = z.infer<typeof assetSchema>;
+export type ProjectFont = z.infer<typeof fontSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type LabelFont = z.infer<typeof labelFontSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;

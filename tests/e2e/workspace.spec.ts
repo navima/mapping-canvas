@@ -1,4 +1,65 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+test("edits, selects, and undoes multiline labels", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const text = page.getByRole("textbox", { name: "Label text" });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  const thirdLine = { x: bounds!.x + 220, y: bounds!.y + 206, width: 65, height: 17 };
+  const before = await page.screenshot({ clip: thirdLine });
+  await text.fill("North");
+  await text.press("Enter");
+  await text.press("Enter");
+  await text.pressSequentially("Harbor");
+  await expect(text).toHaveValue("North\n\nHarbor");
+  await text.blur();
+  await expect.poll(async () => Buffer.compare(before, await page.screenshot({ clip: thirdLine }))).not.toBe(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(text).toHaveValue("New label");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(text).toHaveValue("North\n\nHarbor");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 600, y: 300 } });
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+  await canvas.click({ position: { x: 225, y: 212 } });
+  await expect(text).toHaveValue("North\n\nHarbor");
+});
+
+test("imports a project font for multiple labels", async ({ page }) => {
+  await page.goto("/");
+  const fontData = readFileSync("node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2");
+  await page.getByLabel("Add project font").setInputFiles({ name: "Broken.woff2", mimeType: "font/woff2", buffer: Buffer.from("not a font") });
+  await expect(page.getByText("Unable to load Broken.woff2")).toBeVisible();
+  await page.getByLabel("Add project font").setInputFiles({ name: "Orbitron.woff2", mimeType: "font/woff2", buffer: fontData });
+  await expect(page.getByText("Font Orbitron already exists")).toBeVisible();
+  await page.getByLabel("Add project font").setInputFiles({ name: "Custom Map.woff2", mimeType: "font/woff2", buffer: fontData });
+  await expect(page.getByText("Added Custom Map")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".font-list")).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.locator(".font-list")).toContainText("Custom Map");
+
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const font = page.getByRole("combobox", { name: "Font" });
+  const scene = canvas.locator("canvas").first();
+  const original = await scene.screenshot();
+  await font.selectOption({ label: "Custom Map" });
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  const selectedFont = await font.inputValue();
+  expect(await page.evaluate((family) => document.fonts.check(`18px "${family}"`), selectedFont)).toBe(true);
+  await canvas.click({ position: { x: 440, y: 300 } });
+  await font.selectOption({ label: "Custom Map" });
+  await expect(font).toHaveValue(selectedFont);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 225, y: 175 } });
+  await expect(font).toHaveValue(selectedFont);
+});
 
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {
   await page.goto("/");
@@ -62,7 +123,7 @@ test("creates and edits a label with undo and redo", async ({ page }) => {
   await labelText.fill("Harbor");
   const updatedCanvas = await sceneCanvas.screenshot();
   expect(Buffer.compare(originalCanvas, updatedCanvas)).not.toBe(0);
-  await labelText.press("Enter");
+  await labelText.blur();
   await expect(labelText).toHaveValue("Harbor");
 
   const rotation = page.getByRole("slider", { name: "Rotation" });
@@ -137,6 +198,43 @@ test("double-clicking a label focuses its text field", async ({ page }) => {
   await expect(textInput).toHaveJSProperty("selectionEnd", "New label".length);
 });
 
+test("changes label font size with undo and redo", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const fontSize = page.getByRole("spinbutton", { name: "Font size" });
+  const scene = canvas.locator("canvas").first();
+  await expect(fontSize).toHaveValue("18");
+  const original = await scene.screenshot();
+  await fontSize.fill("36");
+  await fontSize.press("Enter");
+  await expect(fontSize).toHaveValue("36");
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  await fontSize.fill("0");
+  await fontSize.press("Enter");
+  await expect(fontSize).toHaveValue("36");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(fontSize).toHaveValue("18");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(fontSize).toHaveValue("36");
+  await page.getByRole("button", { name: "Right justification" }).click();
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  const originalX = Number(await positionX.inputValue());
+  const widths = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const context = document.createElement("canvas").getContext("2d")!;
+    const width = (size: number) => {
+      context.font = `${size}px "DM Sans"`;
+      return Math.max(size, context.measureText("New label").width) + 20;
+    };
+    return { before: width(36), after: width(24) };
+  });
+  await fontSize.fill("24");
+  await fontSize.press("Enter");
+  expect(Number(await positionX.inputValue()) + widths.after).toBeCloseTo(originalX + widths.before, 2);
+});
+
 test("changes label font with undo and redo", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -189,7 +287,7 @@ test("right justification keeps the right edge anchored while editing longer tex
 
   const labelInput = page.getByRole("textbox", { name: "Label text" });
   await labelInput.fill("Hi");
-  await labelInput.press("Enter");
+  await labelInput.blur();
   await page.getByRole("button", { name: "Right justification" }).click();
   const positionX = page.getByRole("spinbutton", { name: "Position X" });
   const positionY = page.getByRole("spinbutton", { name: "Position Y" });
@@ -206,7 +304,7 @@ test("right justification keeps the right edge anchored while editing longer tex
 
   await labelInput.fill("A much longer label");
   await expect(page.getByRole("group", { name: "Map canvas, labels: A much longer label" })).toBeVisible();
-  await labelInput.press("Enter");
+  await labelInput.blur();
 
   expect(Number(await positionX.inputValue()) + widths.next).toBeCloseTo(originalX + widths.original, 2);
   expect(Number(await positionY.inputValue())).toBeCloseTo(originalY, 2);
@@ -220,7 +318,7 @@ test("right-justified labels rotate around their right edge", async ({ page }) =
   await canvas.click({ position: { x: 220, y: 170 } });
   const labelInput = page.getByRole("textbox", { name: "Label text" });
   await labelInput.fill("Right anchor");
-  await labelInput.press("Enter");
+  await labelInput.blur();
   await page.getByRole("button", { name: "Right justification" }).click();
 
   const positionX = Number(await page.getByRole("spinbutton", { name: "Position X" }).inputValue());
@@ -254,11 +352,11 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await canvas.click({ position: { x: 180, y: 140 } });
   const labelInput = page.getByRole("textbox", { name: "Label text" });
   await labelInput.fill("North Shore");
-  await labelInput.press("Enter");
+  await labelInput.blur();
 
   await canvas.click({ position: { x: 420, y: 300 } });
   await labelInput.fill("Old Harbor");
-  await labelInput.press("Enter");
+  await labelInput.blur();
 
   const firstObject = page.getByRole("button", { name: "North Shore, label, Layer 1" });
   const secondObject = page.getByRole("button", { name: "Old Harbor, label, Layer 1" });
@@ -281,7 +379,7 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   await canvas.click({ position: { x: 80, y: 80 } });
   const labelInput = page.getByRole("textbox", { name: "Label text" });
   await labelInput.fill("Anchor");
-  await labelInput.press("Enter");
+  await labelInput.blur();
   const beforeDrop = await canvas.screenshot();
 
   const pngBytes = await page.evaluate(async () => {
@@ -681,4 +779,28 @@ test("measurement remains visible against contrasting backgrounds", async ({ pag
   for (const regions of visiblePixels) {
     for (const count of regions) expect(count).toBeGreaterThan(10);
   }
+});
+
+test("renders bundled cursive and sci-fi label fonts", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const font = page.getByRole("combobox", { name: "Font" });
+  const scene = canvas.locator("canvas").first();
+  const original = await scene.screenshot();
+  await font.selectOption("Dancing Script");
+  await expect(font).toHaveValue("Dancing Script");
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  const cursive = await scene.screenshot();
+  await font.selectOption("Orbitron");
+  await expect(font).toHaveValue("Orbitron");
+  await expect.poll(async () => Buffer.compare(cursive, await scene.screenshot())).not.toBe(0);
+  for (const family of ["Dancing Script", "Orbitron"]) {
+    expect(await page.evaluate((name) => [...document.fonts].some((face) => face.family === name && face.status === "loaded"), family)).toBe(true);
+  }
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(font).toHaveValue("Dancing Script");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(font).toHaveValue("Orbitron");
 });

@@ -4,6 +4,19 @@ import { getLabelAnchorOffset, getPositionPreservingLabelAnchor, getLabelTextBox
 const measureByCharacter = (text: string) => text.length * 10;
 
 describe("label text anchoring", () => {
+  it("measures the widest line instead of combining lines", () => {
+    expect(getLabelTextBoxWidth("short\nlongest line\n", 12, measureByCharacter)).toBe(140);
+    expect(getLabelTextBoxWidth("\n", 12, measureByCharacter)).toBe(32);
+  });
+
+  it("preserves the right edge when the longest line changes", () => {
+    const label = { text: "Hi\nTown", fontSize: 12, alignment: "right" as const, rotation: 0, position: { x: 100, y: 40 } };
+    const nextText = "Hi\nA longer town";
+    const position = getPositionPreservingLabelAnchor(label, nextText, measureByCharacter);
+    expect(position.x + getLabelTextBoxWidth(nextText, label.fontSize, measureByCharacter))
+      .toBeCloseTo(label.position.x + getLabelTextBoxWidth(label.text, label.fontSize, measureByCharacter));
+  });
+
   it("uses the alignment edge or center as the rotation anchor", () => {
     expect(getLabelAnchorOffset("left", 120)).toBe(0);
     expect(getLabelAnchorOffset("center", 120)).toBe(60);
@@ -72,5 +85,19 @@ describe("label text anchoring", () => {
     }, "Longer label", measure);
 
     expect(measuredFonts).toEqual(["DM Mono", "DM Mono"]);
+  });
+
+  it.each([ ["center", 0.5], ["right", 1] ] as const)("keeps the %s anchor fixed when resizing rotated text", (alignment, factor) => {
+    const label = {
+      text: "Town", fontSize: 12, fontFamily: "DM Mono", alignment,
+      rotation: 90, position: { x: 100, y: 40 },
+    };
+    const measure = (text: string, size: number) => text.length * size;
+    const nextPosition = getPositionPreservingLabelAnchor(label, label.text, measure, 24);
+    const oldWidth = getLabelTextBoxWidth(label.text, label.fontSize, measure, label.fontFamily);
+    const newWidth = getLabelTextBoxWidth(label.text, 24, measure, label.fontFamily);
+
+    expect(nextPosition.x).toBeCloseTo(label.position.x);
+    expect(nextPosition.y + newWidth * factor).toBeCloseTo(label.position.y + oldWidth * factor);
   });
 });
