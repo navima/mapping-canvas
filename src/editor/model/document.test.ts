@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyCommand } from "../commands/applyCommand";
 import { createProject } from "./createProject";
-import { parseProjectDocument } from "./document";
+import { parseProjectDocument, resolveLabelStyle } from "./document";
 
 describe("project document foundation", () => {
   it("validates and adds reusable label backgrounds", () => {
@@ -96,6 +96,65 @@ describe("project document foundation", () => {
     expect(parseProjectDocument(legacyProject).objects[0].locked).toBeUndefined();
     expect(parseProjectDocument(legacyProject).objects[0]).not.toHaveProperty("fontFamily");
     expect(parseProjectDocument(legacyProject).styles.label.alignment).toBe("left");
+  });
+
+  it("resolves label styles through archetype parents and per-label overrides", () => {
+    const project = createProject();
+    const archetypes = [
+      { id: "place", name: "Place", style: { fontSize: 24, color: "#123456" } },
+      { id: "city", name: "City", parentId: "place", style: { alignment: "center" as const } },
+    ];
+    const label = {
+      id: "city-label", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: { color: "#abcdef" },
+      archetypeId: "city", text: "Harbor", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+    const doc = parseProjectDocument({ ...project, labelArchetypes: archetypes, objects: [label] });
+    const resolved = resolveLabelStyle(doc, doc.objects[0] as typeof label);
+
+    expect(resolved).toMatchObject({ fontSize: 24, fontFamily: "DM Sans", color: "#abcdef", alignment: "center", background: null });
+
+    const resetLabel = { ...doc.objects[0], styleOverrides: {} } as typeof label;
+    expect(resolveLabelStyle(doc, resetLabel).color).toBe("#123456");
+
+    const optionalValueLabel = { ...label, archetypeId: "city", styleOverrides: { fontFamily: undefined } };
+    const optionalValueDocument = parseProjectDocument({ ...project, labelArchetypes: archetypes, objects: [optionalValueLabel] });
+    expect(resolveLabelStyle(optionalValueDocument, optionalValueDocument.objects[0] as typeof label).fontFamily).toBe("DM Sans");
+  });
+
+  it("rejects circular label archetype inheritance", () => {
+    const project = createProject();
+    expect(() => parseProjectDocument({
+      ...project,
+      labelArchetypes: [
+        { id: "one", name: "One", parentId: "two", style: {} },
+        { id: "two", name: "Two", parentId: "one", style: {} },
+      ],
+    })).toThrow("Circular label archetype inheritance");
+  });
+
+  it("updates project defaults and archetypes through editor commands", () => {
+    const project = createProject();
+    const withDefault = applyCommand(project, { type: "label-default.update", updates: { fontSize: 20 } });
+    const withArchetype = applyCommand(withDefault, {
+      type: "label-archetype.add",
+      archetype: { id: "city", name: "City", parentId: "default", style: { alignment: "center" } },
+    });
+    const label = {
+      id: "city-label", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      archetypeId: "city", text: "Harbor", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+    const withLabel = applyCommand(withArchetype, { type: "object.add", object: label });
+    expect(resolveLabelStyle(withLabel, withLabel.objects[0] as typeof label)).toMatchObject({ fontSize: 20, alignment: "center" });
+
+    const updatedArchetype = applyCommand(withLabel, {
+      type: "label-archetype.update", archetypeId: "city", updates: { style: { fontSize: 26 } },
+    });
+    expect(resolveLabelStyle(updatedArchetype, updatedArchetype.objects[0] as typeof label).fontSize).toBe(26);
+    const resetArchetype = applyCommand(updatedArchetype, { type: "label-archetype.style-reset", archetypeId: "city", property: "fontSize" });
+    expect(resetArchetype.labelArchetypes?.find((item) => item.id === "city")?.style).not.toHaveProperty("fontSize");
+    expect(resolveLabelStyle(resetArchetype, resetArchetype.objects[0] as typeof label).fontSize).toBe(20);
   });
 
   it("adds image metadata and its object atomically", () => {

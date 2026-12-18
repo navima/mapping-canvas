@@ -1,12 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import { builtInLabelFonts, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point } from "../editor/model/document";
+import { builtInLabelFonts, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
@@ -46,6 +46,7 @@ export default function App() {
   const documentRef = useRef(document);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
+  const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
   const selectedImage = selectedObject?.type === "image" ? selectedObject : null;
   const objectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
@@ -108,6 +109,7 @@ export default function App() {
       rotation: 0,
       zOrder: topZOrder + 1,
       styleOverrides: {},
+      archetypeId: document.labelArchetypes?.find((archetype) => archetype.id === "default")?.id,
       text: "New label",
       fontSize: document.styles.label.fontSize,
       color: document.styles.label.color,
@@ -154,7 +156,11 @@ export default function App() {
     setIsLoadingProject(true);
     const restoredAssets = new AssetStore();
     try {
-      const loadedDocument = await readProjectArchive(file, restoredAssets);
+      const archivedDocument = await readProjectArchive(file, restoredAssets);
+      const loadedDocument = {
+        ...archivedDocument,
+        labelArchetypes: archivedDocument.labelArchetypes ?? [{ id: "default", name: "Default", parentId: null, style: {} }],
+      };
       const loadedFaces = await Promise.all((loadedDocument.fonts ?? []).map(async (font) => {
         const data = restoredAssets.get(font.id);
         if (!data) throw new Error(`Missing font data for: ${font.id}`);
@@ -287,12 +293,13 @@ export default function App() {
   function commitTextDraft() {
     if (!selectedLabel || textDraft?.objectId !== selectedLabel.id) return;
     if (textDraft.text !== selectedLabel.text) {
+      const style = resolveLabelStyle(document, selectedLabel);
       execute({
         type: "object.update",
         objectId: selectedLabel.id,
         updates: {
           text: textDraft.text,
-          position: getPositionPreservingLabelAnchor(selectedLabel, textDraft.text),
+          position: getPositionPreservingLabelAnchor({ ...selectedLabel, ...style }, textDraft.text),
         },
       });
     }
@@ -313,15 +320,73 @@ export default function App() {
   }
 
   function updateLabelAlignment(labelId: string, alignment: LabelAlignment) {
-    execute({ type: "object.update", objectId: labelId, updates: { alignment } });
+    updateLabelStyle(labelId, "alignment", alignment);
+  }
+
+  function getLegacyLabelOverrides(label: Extract<CanvasObject, { type: "label" }>): LabelStyle {
+    return label.archetypeId ? label.styleOverrides : {
+      fontSize: label.fontSize,
+      fontFamily: label.fontFamily,
+      color: label.color,
+      alignment: label.alignment,
+      background: label.background ?? null,
+    };
+  }
+
+  function updateLabelStyle(labelId: string, property: keyof LabelStyle, value: LabelStyle[keyof LabelStyle]) {
+    const label = document.objects.find((object) => object.id === labelId);
+    if (label?.type !== "label") return;
+    execute({
+      type: "object.update",
+      objectId: labelId,
+      updates: {
+        archetypeId: label.archetypeId ?? "default",
+        styleOverrides: { ...getLegacyLabelOverrides(label), [property]: value },
+        [property]: value,
+      },
+    });
+  }
+
+  function resetLabelStyle(labelId: string, property: keyof LabelStyle) {
+    const label = document.objects.find((object) => object.id === labelId);
+    if (label?.type !== "label") return;
+    const styleOverrides = { ...getLegacyLabelOverrides(label) };
+    delete styleOverrides[property];
+    const archetypeId = label.archetypeId ?? "default";
+    let position: Point | undefined;
+    if (property === "fontSize") {
+      const currentStyle = resolveLabelStyle(document, label);
+      const inheritedStyle = resolveLabelArchetypeStyle(document, archetypeId);
+      position = getPositionPreservingLabelAnchor(
+        { ...label, fontSize: currentStyle.fontSize, fontFamily: currentStyle.fontFamily, alignment: currentStyle.alignment },
+        label.text,
+        undefined,
+        inheritedStyle.fontSize,
+      );
+    }
+    execute({
+      type: "object.update",
+      objectId: labelId,
+      updates: { archetypeId, styleOverrides, ...(position ? { position } : {}) },
+    });
   }
 
   function updateLabelFontSize(labelId: string, rawValue: string): boolean {
     const value = Number(rawValue);
     const label = document.objects.find((object) => object.id === labelId);
     if (!rawValue.trim() || !Number.isFinite(value) || value <= 0 || label?.type !== "label") return false;
-    if (value !== label.fontSize) {
-      execute({ type: "object.update", objectId: labelId, updates: { fontSize: value, position: getPositionPreservingLabelAnchor(label, label.text, undefined, value) } });
+    const style = resolveLabelStyle(document, label);
+    if (value !== style.fontSize) {
+      execute({
+        type: "object.update",
+        objectId: labelId,
+        updates: {
+          archetypeId: label.archetypeId ?? "default",
+          styleOverrides: { ...getLegacyLabelOverrides(label), fontSize: value },
+          fontSize: value,
+          position: getPositionPreservingLabelAnchor({ ...label, fontSize: style.fontSize, fontFamily: style.fontFamily, alignment: style.alignment }, label.text, undefined, value),
+        },
+      });
     }
     return true;
   }
@@ -334,7 +399,7 @@ export default function App() {
         await globalThis.document.fonts.load(`18px "${fontFamily}"`);
       }
       if (request !== fontSelectionRef.current || documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === labelId && object.type === "label")) return;
-      execute({ type: "object.update", objectId: labelId, updates: { fontFamily } });
+      updateLabelStyle(labelId, "fontFamily", fontFamily);
     } catch {
       setFontImportStatus(`Unable to load ${fontFamily}`);
     }
@@ -371,6 +436,39 @@ export default function App() {
       execute({ type: "object.update", objectId: selectedLabel.id, updates: { rotation: rotationDraft.rotation } });
     }
     setRotationDraft(null);
+  }
+
+  function updateProjectLabelDefault(property: keyof LabelStyle, value: LabelStyle[keyof LabelStyle]) {
+    execute({ type: "label-default.update", updates: { [property]: value } });
+  }
+
+  function addLabelArchetype() {
+    const archetypes = document.labelArchetypes ?? [];
+    execute({
+      type: "label-archetype.add",
+      archetype: { id: crypto.randomUUID(), name: `Archetype ${archetypes.length}`, parentId: "default", style: {} },
+    });
+  }
+
+  function updateArchetypeStyle(archetypeId: string, property: keyof LabelStyle, value: LabelStyle[keyof LabelStyle]) {
+    execute({ type: "label-archetype.update", archetypeId, updates: { style: { [property]: value } } });
+  }
+
+  function resetArchetypeStyle(archetypeId: string, property: keyof LabelStyle) {
+    execute({ type: "label-archetype.style-reset", archetypeId, property });
+  }
+
+  function updateArchetypeParent(archetypeId: string, parentId: string) {
+    execute({ type: "label-archetype.update", archetypeId, updates: { parentId: parentId || null } });
+  }
+
+  function canUseAsArchetypeParent(archetypeId: string, candidateId: string): boolean {
+    let current = document.labelArchetypes?.find((item) => item.id === candidateId);
+    while (current) {
+      if (current.id === archetypeId) return false;
+      current = current.parentId ? document.labelArchetypes?.find((item) => item.id === current?.parentId) : undefined;
+    }
+    return true;
   }
 
   function updateScaleMetersPerCanvasUnit(rawValue: string) {
@@ -555,18 +653,20 @@ export default function App() {
             )}
             {selectedLabel ? (
               <div className="properties-form">
+                <label className="property-field"><span>Archetype</span><select aria-label="Label archetype" value={selectedLabel.archetypeId ?? "default"} onChange={(event) => execute({ type: "object.update", objectId: selectedLabel.id, updates: { archetypeId: event.currentTarget.value, styleOverrides: {} } })}>{(document.labelArchetypes ?? []).map((archetype) => <option key={archetype.id} value={archetype.id}>{archetype.name}</option>)}</select></label>
                 <div className="property-row">
                   <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                   <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                 </div>
                 <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
                 <label className="property-field"><span>Text</span><textarea ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} /></label>
-                <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>
-                <label className="property-field"><span>Font size</span><input key={`${selectedLabel.id}-size-${selectedLabel.fontSize}`} type="number" min="0" step="any" defaultValue={selectedLabel.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
-                <label className="property-field"><span>Background</span><select aria-label="Label background" value={selectedLabel.background?.type === "builtin" ? "builtin:paper" : selectedLabel.background?.type === "asset" ? selectedLabel.background.assetId : "none"} onChange={(event) => {
+                <label className="property-field"><span>Font</span><div className="property-control"><select aria-label="Font" value={selectedLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select><button className="style-reset" type="button" title="Reset font override" aria-label="Reset font override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontFamily") : false} onClick={() => resetLabelStyle(selectedLabel.id, "fontFamily")}><RotateCcw size={13} /></button></div></label>
+                <label className="property-field"><span>Font size</span><div className="property-control"><input aria-label="Font size" key={`${selectedLabel.id}-size-${selectedLabelStyle!.fontSize}`} type="number" min="0" step="any" defaultValue={selectedLabelStyle!.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /><button className="style-reset" type="button" title="Reset font size override" aria-label="Reset font size override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontSize") : false} onClick={() => resetLabelStyle(selectedLabel.id, "fontSize")}><RotateCcw size={13} /></button></div></label>
+                <label className="property-field"><span>Color</span><div className="property-control"><input aria-label="Label color" type="color" value={selectedLabelStyle!.color} onChange={(event) => updateLabelStyle(selectedLabel.id, "color", event.currentTarget.value)} /><button className="style-reset" type="button" title="Reset color override" aria-label="Reset color override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "color") : false} onClick={() => resetLabelStyle(selectedLabel.id, "color")}><RotateCcw size={13} /></button></div></label>
+                <label className="property-field"><span>Background</span><div className="property-control"><select aria-label="Label background" value={selectedLabelStyle!.background?.type === "builtin" ? "builtin:paper" : selectedLabelStyle!.background?.type === "asset" ? selectedLabelStyle!.background.assetId : "none"} onChange={(event) => {
                   const value = event.currentTarget.value;
-                  execute({ type: "object.update", objectId: selectedLabel.id, updates: { background: value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value } } });
-                }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</select></label>
+                  updateLabelStyle(selectedLabel.id, "background", value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value });
+                }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</select><button className="style-reset" type="button" title="Reset background override" aria-label="Reset background override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "background") : false} onClick={() => resetLabelStyle(selectedLabel.id, "background")}><RotateCcw size={13} /></button></div></label>
                 <div className="background-drop" onDragOver={(event) => { if (Array.from(event.dataTransfer.types).includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={(event) => {
                   event.preventDefault();
                   const file = event.dataTransfer.files[0];
@@ -579,9 +679,10 @@ export default function App() {
                 <div className="property-field">
                   <span>Justification</span>
                   <div className="justification-control" role="group" aria-label="Text justification">
-                    <button className={selectedLabel.alignment === "left" ? "is-active" : ""} type="button" title="Left justification" aria-label="Left justification" aria-pressed={selectedLabel.alignment === "left"} onClick={() => updateLabelAlignment(selectedLabel.id, "left")}><AlignLeft size={15} /></button>
-                    <button className={selectedLabel.alignment === "center" ? "is-active" : ""} type="button" title="Center justification" aria-label="Center justification" aria-pressed={selectedLabel.alignment === "center"} onClick={() => updateLabelAlignment(selectedLabel.id, "center")}><AlignCenter size={15} /></button>
-                    <button className={selectedLabel.alignment === "right" ? "is-active" : ""} type="button" title="Right justification" aria-label="Right justification" aria-pressed={selectedLabel.alignment === "right"} onClick={() => updateLabelAlignment(selectedLabel.id, "right")}><AlignRight size={15} /></button>
+                    <button className={selectedLabelStyle!.alignment === "left" ? "is-active" : ""} type="button" title="Left justification" aria-label="Left justification" aria-pressed={selectedLabelStyle!.alignment === "left"} onClick={() => updateLabelAlignment(selectedLabel.id, "left")}><AlignLeft size={15} /></button>
+                    <button className={selectedLabelStyle!.alignment === "center" ? "is-active" : ""} type="button" title="Center justification" aria-label="Center justification" aria-pressed={selectedLabelStyle!.alignment === "center"} onClick={() => updateLabelAlignment(selectedLabel.id, "center")}><AlignCenter size={15} /></button>
+                    <button className={selectedLabelStyle!.alignment === "right" ? "is-active" : ""} type="button" title="Right justification" aria-label="Right justification" aria-pressed={selectedLabelStyle!.alignment === "right"} onClick={() => updateLabelAlignment(selectedLabel.id, "right")}><AlignRight size={15} /></button>
+                    <button className="style-reset" type="button" title="Reset justification override" aria-label="Reset justification override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "alignment") : false} onClick={() => resetLabelStyle(selectedLabel.id, "alignment")}><RotateCcw size={13} /></button>
                   </div>
                 </div>
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedLabel.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete label</button>
@@ -633,6 +734,34 @@ export default function App() {
             <div className="panel-heading">
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
               <button className="small-icon-button" type="button" title="Close project settings" aria-label="Close project settings" onClick={() => setIsProjectSettingsOpen(false)}><X size={15} /></button>
+            </div>
+            <div className="setting-item label-default-setting">
+              <span className="setting-name">Default label</span>
+              <label className="property-field"><span>Font</span><select value={document.styles.label.fontFamily ?? "DM Sans"} onChange={(event) => updateProjectLabelDefault("fontFamily", event.currentTarget.value)}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>
+              <div className="property-row">
+                <label className="property-field"><span>Size</span><input aria-label="Default label font size" type="number" min="1" step="any" value={document.styles.label.fontSize} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value > 0) updateProjectLabelDefault("fontSize", value); }} /></label>
+                <label className="property-field"><span>Color</span><input aria-label="Default label color" type="color" value={document.styles.label.color} onChange={(event) => updateProjectLabelDefault("color", event.currentTarget.value)} /></label>
+              </div>
+              <label className="property-field"><span>Justification</span><select value={document.styles.label.alignment} onChange={(event) => updateProjectLabelDefault("alignment", event.currentTarget.value as LabelAlignment)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+              <label className="property-field"><span>Background</span><select value={document.styles.label.background?.type === "builtin" ? "builtin:paper" : document.styles.label.background?.type === "asset" ? document.styles.label.background.assetId : "none"} onChange={(event) => { const value = event.currentTarget.value; updateProjectLabelDefault("background", value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value }); }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</select></label>
+            </div>
+            <div className="setting-item archetype-setting">
+              <div className="setting-heading"><span className="setting-name">Label archetypes</span><button className="small-icon-button" type="button" title="Add label archetype" aria-label="Add label archetype" onClick={addLabelArchetype}><Plus size={15} /></button></div>
+              {(document.labelArchetypes ?? []).filter((archetype) => archetype.id !== "default").map((archetype) => {
+                const inheritedStyle = resolveLabelArchetypeStyle(document, archetype.id);
+                const canReset = (property: keyof LabelStyle) => Object.hasOwn(archetype.style, property);
+                return <div className="archetype-editor" key={archetype.id}>
+                  <label className="property-field"><span>Name</span><input key={`${archetype.id}-${archetype.name}`} aria-label={`${archetype.name} archetype name`} defaultValue={archetype.name} onBlur={(event) => { const name = event.currentTarget.value.trim(); if (name && name !== archetype.name) execute({ type: "label-archetype.update", archetypeId: archetype.id, updates: { name } }); else event.currentTarget.value = archetype.name; }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                  <label className="property-field"><span>Parent</span><select aria-label={`${archetype.name} parent archetype`} value={archetype.parentId ?? ""} onChange={(event) => updateArchetypeParent(archetype.id, event.currentTarget.value)}><option value="">Project default</option>{(document.labelArchetypes ?? []).filter((candidate) => candidate.id !== archetype.id && canUseAsArchetypeParent(archetype.id, candidate.id)).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label>
+                  <label className="property-field"><span>Font</span><div className="property-control"><select aria-label={`${archetype.name} font`} value={inheritedStyle.fontFamily} onChange={(event) => updateArchetypeStyle(archetype.id, "fontFamily", event.currentTarget.value)}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select><button className="style-reset" type="button" title="Reset archetype font" aria-label={`Reset ${archetype.name} font`} disabled={!canReset("fontFamily")} onClick={() => resetArchetypeStyle(archetype.id, "fontFamily")}><RotateCcw size={13} /></button></div></label>
+                  <div className="property-row">
+                    <label className="property-field"><span>Size</span><div className="property-control"><input aria-label={`${archetype.name} font size`} type="number" min="1" step="any" value={inheritedStyle.fontSize} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value > 0) updateArchetypeStyle(archetype.id, "fontSize", value); }} /><button className="style-reset" type="button" title="Reset archetype font size" aria-label={`Reset ${archetype.name} font size`} disabled={!canReset("fontSize")} onClick={() => resetArchetypeStyle(archetype.id, "fontSize")}><RotateCcw size={13} /></button></div></label>
+                    <label className="property-field"><span>Color</span><div className="property-control"><input aria-label={`${archetype.name} color`} type="color" value={inheritedStyle.color} onChange={(event) => updateArchetypeStyle(archetype.id, "color", event.currentTarget.value)} /><button className="style-reset" type="button" title="Reset archetype color" aria-label={`Reset ${archetype.name} color`} disabled={!canReset("color")} onClick={() => resetArchetypeStyle(archetype.id, "color")}><RotateCcw size={13} /></button></div></label>
+                  </div>
+                  <label className="property-field"><span>Justification</span><div className="property-control"><select aria-label={`${archetype.name} justification`} value={inheritedStyle.alignment} onChange={(event) => updateArchetypeStyle(archetype.id, "alignment", event.currentTarget.value as LabelAlignment)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select><button className="style-reset" type="button" title="Reset archetype justification" aria-label={`Reset ${archetype.name} justification`} disabled={!canReset("alignment")} onClick={() => resetArchetypeStyle(archetype.id, "alignment")}><RotateCcw size={13} /></button></div></label>
+                  <label className="property-field"><span>Background</span><div className="property-control"><select aria-label={`${archetype.name} background`} value={inheritedStyle.background?.type === "builtin" ? "builtin:paper" : inheritedStyle.background?.type === "asset" ? inheritedStyle.background.assetId : "none"} onChange={(event) => { const value = event.currentTarget.value; updateArchetypeStyle(archetype.id, "background", value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value }); }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</select><button className="style-reset" type="button" title="Reset archetype background" aria-label={`Reset ${archetype.name} background`} disabled={!canReset("background")} onClick={() => resetArchetypeStyle(archetype.id, "background")}><RotateCcw size={13} /></button></div></label>
+                </div>;
+              })}
             </div>
             <div className="setting-item font-setting">
               <span className="setting-name">Fonts</span>

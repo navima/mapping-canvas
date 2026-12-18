@@ -259,6 +259,54 @@ test("imports a dropped project font", async ({ page }) => {
   await expect(font.locator("option:checked")).toHaveText("Dropped Map");
 });
 
+test("inherits label archetypes, resets overrides, and saves project settings", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Project settings" }).click();
+  const defaultSize = page.getByRole("spinbutton", { name: "Default label font size" });
+  await defaultSize.fill("20");
+  await defaultSize.blur();
+
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const labelSize = page.getByRole("spinbutton", { name: "Font size", exact: true });
+  await expect(labelSize).toHaveValue("20");
+  await defaultSize.fill("22");
+  await defaultSize.blur();
+  await expect(labelSize).toHaveValue("22");
+
+  await page.getByRole("button", { name: "Add label archetype" }).click();
+  await page.getByRole("spinbutton", { name: "Archetype 1 font size" }).fill("28");
+  const archetype = page.getByRole("combobox", { name: "Label archetype" });
+  await archetype.selectOption({ label: "Archetype 1" });
+  await expect(labelSize).toHaveValue("28");
+
+  await labelSize.fill("36");
+  await labelSize.blur();
+  await expect(labelSize).toHaveValue("36");
+  await page.getByRole("button", { name: "Reset font size override" }).click();
+  await expect(labelSize).toHaveValue("28");
+
+  await page.getByRole("button", { name: "Add label archetype" }).click();
+  await page.getByRole("combobox", { name: "Archetype 2 parent archetype" }).selectOption({ label: "Archetype 1" });
+  await archetype.selectOption({ label: "Archetype 2" });
+  await expect(labelSize).toHaveValue("28");
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+  await page.getByLabel("Open project file").setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: readFileSync(projectPath!),
+  });
+  await page.getByRole("button", { name: "New label, label, Labels" }).click();
+  await expect(page.getByRole("combobox", { name: "Label archetype" })).toHaveValue(await archetype.inputValue());
+  await expect(page.getByRole("spinbutton", { name: "Font size", exact: true })).toHaveValue("28");
+});
+
 test("saves and reopens a self-contained project file", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

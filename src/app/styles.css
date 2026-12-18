@@ -142,6 +142,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .property-field input, .property-field select, .property-field textarea { width: 100%; height: 30px; padding: 0 8px; color: #e2e9e2; border: 1px solid #3c4941; border-radius: 4px; outline: none; background: #202b25; font: 11px var(--mono); }
 .property-field textarea { height: 64px; min-height: 48px; padding: 7px 8px; line-height: 1.4; resize: vertical; }
 .property-field input[type="range"] { height: 18px; padding: 0; accent-color: var(--accent); border: 0; background: transparent; cursor: ew-resize; }
+.property-control { min-width: 0; display: flex; align-items: center; gap: 4px; }
+.property-control > :first-child { min-width: 0; flex: 1; }
+.property-field input[type="color"] { width: 100%; padding: 3px; cursor: pointer; }
+.style-reset { width: 27px; height: 30px; flex: 0 0 27px; display: grid; place-items: center; color: #91a097; border: 1px solid #3c4941; border-radius: 4px; background: #202b25; cursor: pointer; }
+.style-reset:hover:not(:disabled) { color: var(--accent); border-color: #65794b; }
+.style-reset:disabled { opacity: 0.35; cursor: not-allowed; }
 .property-field input:focus, .property-field select:focus, .property-field textarea:focus { border-color: #839d5c; box-shadow: 0 0 0 1px #839d5c; }
 .delete-object { align-self: flex-start; display: flex; align-items: center; gap: 7px; margin-top: 5px; padding: 6px 8px; color: #e4a39a; border: 1px solid #573c37; border-radius: 4px; background: #302522; font-size: 10px; cursor: pointer; }
 .delete-object:hover { background: #3a2a27; }
@@ -149,11 +155,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .replace-image:hover { background: #324438; }
 .background-drop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; color: #a7b3aa; border: 1px dashed #53665b; border-radius: 4px; font-size: 10px; }
 .background-drop .replace-image { flex-shrink: 0; }
-.project-settings { flex: 0 0 auto; max-height: 40%; overflow-y: auto; padding: 11px 13px 14px; border-top: 1px solid var(--shell-line); }
+.project-settings { flex: 0 0 auto; max-height: 54%; overflow-y: auto; padding: 11px 13px 14px; border-top: 1px solid var(--shell-line); }
 .project-settings .panel-heading { height: 24px; margin-bottom: 8px; }
 .project-settings .panel-title h2 { font-size: 11px; }
 .setting-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .setting-name { color: #91a097; font-size: 10px; font-weight: 600; }
+.label-default-setting { padding-bottom: 12px; border-bottom: 1px solid var(--shell-line); }
+.archetype-setting { padding: 11px 0 12px; border-bottom: 1px solid var(--shell-line); }
+.setting-heading { display: flex; align-items: center; justify-content: space-between; }
+.archetype-editor { display: grid; gap: 9px; padding: 10px 0; border-top: 1px solid #34423a; }
+.archetype-editor .property-row { gap: 7px; }
 .font-setting { margin-bottom: 12px; }
 .font-import { position: relative; justify-self: start; padding: 6px 8px; color: #d3ddd4; border: 1px solid #435449; border-radius: 4px; background: #26342b; font-size: 10px; cursor: pointer; }
 .font-import:hover, .font-import:focus-within { border-color: #839d5c; background: #324438; }

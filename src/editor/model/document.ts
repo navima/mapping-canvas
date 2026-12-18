@@ -10,6 +10,19 @@ const labelBackgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("asset"), assetId: z.string().min(1) }),
 ]);
 const styleOverridesSchema = z.record(z.string(), z.unknown());
+const labelStyleSchema = z.object({
+  fontSize: z.number().positive().finite().optional(),
+  fontFamily: labelFontSchema.optional(),
+  color: z.string().optional(),
+  alignment: z.enum(["left", "center", "right"]).optional(),
+  background: labelBackgroundSchema.nullable().optional(),
+});
+const labelArchetypeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  parentId: z.string().min(1).nullable().optional(),
+  style: labelStyleSchema,
+});
 
 const objectBaseSchema = z.object({
   id: z.string().min(1),
@@ -31,6 +44,8 @@ const imageSchema = objectBaseSchema.extend({
 
 const labelSchema = objectBaseSchema.extend({
   type: z.literal("label"),
+  archetypeId: z.string().min(1).optional(),
+  styleOverrides: labelStyleSchema,
   text: z.string(),
   fontSize: z.number().positive().finite(),
   fontFamily: labelFontSchema.optional(),
@@ -94,17 +109,45 @@ const projectDocumentSchema = z.object({
   assets: z.array(assetSchema),
   fonts: z.array(fontSchema).optional(),
   styles: z.object({
-    label: z.object({ fontSize: z.number().positive(), color: z.string(), alignment: labelAlignmentSchema }),
+    label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional() }),
     area: z.object({ fill: z.string(), outline: z.string() }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
   }),
+  labelArchetypes: z.array(labelArchetypeSchema).optional(),
   scale: scaleCalibrationSchema.nullable(),
 }).superRefine((project, context) => {
   const layerIds = new Set(project.layers.map((layer) => layer.id));
   const assetIds = new Set(project.assets.map((asset) => asset.id));
   const objectIds = new Set<string>();
   const fontIds = new Set<string>();
+  const archetypes = project.labelArchetypes ?? [];
+  const archetypeIds = new Set(archetypes.map((archetype) => archetype.id));
+
+  if (archetypeIds.size !== archetypes.length) {
+    context.addIssue({ code: "custom", message: "Duplicate label archetype id", path: ["labelArchetypes"] });
+  }
+  for (const [index, archetype] of archetypes.entries()) {
+    if (archetype.parentId && !archetypeIds.has(archetype.parentId)) {
+      context.addIssue({ code: "custom", message: `Unknown label archetype: ${archetype.parentId}`, path: ["labelArchetypes", index, "parentId"] });
+    }
+    if (archetype.parentId === archetype.id) {
+      context.addIssue({ code: "custom", message: "Label archetype cannot inherit from itself", path: ["labelArchetypes", index, "parentId"] });
+    }
+  }
+
+  for (const archetype of archetypes) {
+    const visited = new Set<string>([archetype.id]);
+    let parentId = archetype.parentId;
+    while (parentId) {
+      if (visited.has(parentId)) {
+        context.addIssue({ code: "custom", message: "Circular label archetype inheritance", path: ["labelArchetypes"] });
+        break;
+      }
+      visited.add(parentId);
+      parentId = archetypes.find((candidate) => candidate.id === parentId)?.parentId;
+    }
+  }
 
   if (layerIds.size !== project.layers.length) {
     context.addIssue({ code: "custom", message: "Duplicate layer id", path: ["layers"] });
@@ -115,6 +158,21 @@ const projectDocumentSchema = z.object({
       context.addIssue({ code: "custom", message: `Duplicate font id: ${font.id}`, path: ["fonts", index, "id"] });
     }
     fontIds.add(font.id);
+  }
+
+  const validateLabelStyleReferences = (style: LabelStyle, path: (string | number)[]) => {
+    if (style.fontFamily && !builtInLabelFonts.includes(style.fontFamily) && !fontIds.has(style.fontFamily)) {
+      context.addIssue({ code: "custom", message: `Unknown font: ${style.fontFamily}`, path: [...path, "fontFamily"] });
+    }
+    const backgroundAssetId = style.background?.type === "asset" ? style.background.assetId : null;
+    if (backgroundAssetId && !project.assets.some((asset) => asset.id === backgroundAssetId && asset.labelBackgroundName)) {
+      context.addIssue({ code: "custom", message: `Unknown label background asset: ${backgroundAssetId}`, path: [...path, "background"] });
+    }
+  };
+
+  validateLabelStyleReferences(project.styles.label, ["styles", "label"]);
+  for (const [index, archetype] of archetypes.entries()) {
+    validateLabelStyleReferences(archetype.style, ["labelArchetypes", index, "style"]);
   }
 
   for (const [index, object] of project.objects.entries()) {
@@ -132,6 +190,10 @@ const projectDocumentSchema = z.object({
     if (object.type === "label" && object.fontFamily && !builtInLabelFonts.includes(object.fontFamily) && !fontIds.has(object.fontFamily)) {
       context.addIssue({ code: "custom", message: `Unknown font: ${object.fontFamily}`, path: ["objects", index, "fontFamily"] });
     }
+    if (object.type === "label" && object.archetypeId && !archetypeIds.has(object.archetypeId)) {
+      context.addIssue({ code: "custom", message: `Unknown label archetype: ${object.archetypeId}`, path: ["objects", index, "archetypeId"] });
+    }
+    if (object.type === "label") validateLabelStyleReferences(object.styleOverrides, ["objects", index, "styleOverrides"]);
     const backgroundAssetId = object.type === "label" && object.background?.type === "asset" ? object.background.assetId : null;
     if (backgroundAssetId && !project.assets.some((asset) => asset.id === backgroundAssetId && asset.labelBackgroundName)) {
       context.addIssue({ code: "custom", message: `Unknown label background asset: ${backgroundAssetId}`, path: ["objects", index, "background"] });
@@ -144,6 +206,8 @@ export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type ImageObject = z.infer<typeof imageSchema>;
 export type ProjectAsset = z.infer<typeof assetSchema>;
 export type ProjectFont = z.infer<typeof fontSchema>;
+export type LabelArchetype = z.infer<typeof labelArchetypeSchema>;
+export type LabelStyle = z.infer<typeof labelStyleSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type LabelFont = z.infer<typeof labelFontSchema>;
 export type LabelBackground = z.infer<typeof labelBackgroundSchema>;
@@ -153,4 +217,49 @@ export type Point = z.infer<typeof pointSchema>;
 
 export function parseProjectDocument(value: unknown): ProjectDocument {
   return projectDocumentSchema.parse(value);
+}
+
+export type ResolvedLabelStyle = { fontSize: number; fontFamily: LabelFont; color: string; alignment: LabelAlignment; background: LabelBackground | null };
+
+function applyDefinedLabelStyle(target: ResolvedLabelStyle, style: LabelStyle) {
+  Object.assign(target, Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)));
+}
+
+export function resolveLabelArchetypeStyle(project: ProjectDocument, archetypeId?: string): ResolvedLabelStyle {
+  const resolved: Required<Pick<LabelStyle, "fontSize" | "fontFamily" | "color" | "alignment" | "background">> = {
+    fontSize: project.styles.label.fontSize,
+    fontFamily: project.styles.label.fontFamily ?? "DM Sans",
+    color: project.styles.label.color,
+    alignment: project.styles.label.alignment,
+    background: project.styles.label.background ?? null,
+  };
+
+  if (archetypeId) {
+    const archetypes = project.labelArchetypes ?? [];
+    const chain: z.infer<typeof labelArchetypeSchema>[] = [];
+    let current = archetypes.find((archetype) => archetype.id === archetypeId);
+    while (current) {
+      chain.unshift(current);
+      current = current.parentId ? archetypes.find((archetype) => archetype.id === current?.parentId) : undefined;
+    }
+    for (const archetype of chain) applyDefinedLabelStyle(resolved, archetype.style);
+  }
+  return resolved;
+}
+
+export function resolveLabelStyle(project: ProjectDocument, label: Extract<CanvasObject, { type: "label" }>): ResolvedLabelStyle {
+  const resolved = resolveLabelArchetypeStyle(project, label.archetypeId);
+
+  if (!label.archetypeId) {
+    Object.assign(resolved, {
+      fontSize: label.fontSize,
+      fontFamily: label.fontFamily ?? "DM Sans",
+      color: label.color,
+      alignment: label.alignment,
+      background: label.background ?? null,
+    });
+  }
+
+  applyDefinedLabelStyle(resolved, label.styleOverrides);
+  return resolved;
 }

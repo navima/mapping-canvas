@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelBackground, type LabelFont, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   layerId?: string;
@@ -6,6 +6,7 @@ export type CanvasObjectUpdates = {
   rotation?: number;
   zOrder?: number;
   locked?: boolean;
+  archetypeId?: string;
   text?: string;
   fontSize?: number;
   fontFamily?: LabelFont;
@@ -34,6 +35,10 @@ export type EditorCommand =
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
   | { type: "font.add"; font: ProjectFont }
+  | { type: "label-default.update"; updates: LabelStyle }
+  | { type: "label-archetype.add"; archetype: LabelArchetype }
+  | { type: "label-archetype.update"; archetypeId: string; updates: Partial<Pick<LabelArchetype, "name" | "parentId">> & { style?: LabelStyle } }
+  | { type: "label-archetype.style-reset"; archetypeId: string; property: keyof LabelStyle }
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
@@ -63,11 +68,53 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     return parseProjectDocument({
       ...document,
       assets: [...document.assets, command.asset],
-      objects: document.objects.map((item) => item.id === object.id ? { ...object, background: { type: "asset", assetId: command.asset.id } } : item),
+      objects: document.objects.map((item) => item.id === object.id ? {
+        ...object,
+        background: { type: "asset", assetId: command.asset.id },
+        styleOverrides: object.archetypeId
+          ? { ...object.styleOverrides, background: { type: "asset", assetId: command.asset.id } }
+          : object.styleOverrides,
+      } : item),
     });
   }
   if (command.type === "font.add") {
     return parseProjectDocument({ ...document, fonts: [...(document.fonts ?? []), command.font] });
+  }
+
+  if (command.type === "label-default.update") {
+    return parseProjectDocument({ ...document, styles: { ...document.styles, label: { ...document.styles.label, ...command.updates } } });
+  }
+
+  if (command.type === "label-archetype.add") {
+    if ((document.labelArchetypes ?? []).some((archetype) => archetype.id === command.archetype.id)) {
+      throw new Error(`Label archetype already exists: ${command.archetype.id}`);
+    }
+    return parseProjectDocument({ ...document, labelArchetypes: [...(document.labelArchetypes ?? []), command.archetype] });
+  }
+
+  if (command.type === "label-archetype.update") {
+    const archetypes = document.labelArchetypes ?? [];
+    const index = archetypes.findIndex((archetype) => archetype.id === command.archetypeId);
+    if (index === -1) throw new Error(`Unknown label archetype: ${command.archetypeId}`);
+    const updated = [...archetypes];
+    const archetype = archetypes[index];
+    updated[index] = {
+      ...archetype,
+      ...command.updates,
+      style: command.updates.style ? { ...archetype.style, ...command.updates.style } : archetype.style,
+    };
+    return parseProjectDocument({ ...document, labelArchetypes: updated });
+  }
+
+  if (command.type === "label-archetype.style-reset") {
+    const archetypes = document.labelArchetypes ?? [];
+    const index = archetypes.findIndex((archetype) => archetype.id === command.archetypeId);
+    if (index === -1) throw new Error(`Unknown label archetype: ${command.archetypeId}`);
+    const updated = [...archetypes];
+    const style = { ...updated[index].style };
+    delete style[command.property];
+    updated[index] = { ...updated[index], style };
+    return parseProjectDocument({ ...document, labelArchetypes: updated });
   }
 
   if (command.type === "object.add") {

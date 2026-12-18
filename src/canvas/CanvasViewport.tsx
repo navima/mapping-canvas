@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
-import type { LabelBackground, Point, ProjectDocument } from "../editor/model/document";
+import { resolveLabelStyle, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
@@ -236,9 +236,10 @@ export default function CanvasViewport({
         if (object.type === "label") {
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-          const collider = getLabelCollider(text, object.fontSize, object.fontFamily);
-          const labelPosition = getPositionPreservingLabelAnchor(object, text);
-          const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
+          const style = resolveLabelStyle(document, object);
+          const collider = getLabelCollider(text, style.fontSize, style.fontFamily);
+          const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
+          const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
           const angle = (-rotation * Math.PI) / 180;
           const deltaX = position.x - labelPosition.x - anchorOffset;
           const deltaY = position.y - labelPosition.y;
@@ -538,10 +539,11 @@ export default function CanvasViewport({
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-              const collider = getLabelCollider(text, object.fontSize, object.fontFamily);
+              const style = resolveLabelStyle(document, object);
+              const collider = getLabelCollider(text, style.fontSize, style.fontFamily);
               const selected = selectedObjectId === object.id;
-              const labelPosition = getPositionPreservingLabelAnchor(object, text);
-              const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
+              const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
+              const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
               const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
 
               return (
@@ -569,7 +571,7 @@ export default function CanvasViewport({
                     }}
                     cornerRadius={2}
                   />
-                  {object.background && <LabelBackgroundPattern background={object.background} assetStore={assetStore} x={-10 + getLabelAnchorOffset(object.alignment, 20)} width={collider.width - 20} height={getLabelBackgroundHeight(text, object.fontSize)} />}
+                  {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={-10 + getLabelAnchorOffset(style.alignment, 20)} width={collider.width - 20} height={getLabelBackgroundHeight(text, style.fontSize)} />}
                   {selected && (
                     <Rect
                       x={-10}
@@ -587,10 +589,10 @@ export default function CanvasViewport({
                   <Text
                     text={text}
                     width={collider.width - 20}
-                    fontSize={object.fontSize}
-                    fontFamily={object.fontFamily ?? "DM Sans"}
-                    align={object.alignment}
-                    fill={object.color}
+                    fontSize={style.fontSize}
+                    fontFamily={style.fontFamily}
+                    align={style.alignment}
+                    fill={style.color}
                     listening={false}
                   />
                 </Group>
