@@ -53,4 +53,27 @@ describe("project document foundation", () => {
     expect(parseProjectDocument(legacyProject).objects[0]).toMatchObject({ alignment: "left" });
     expect(parseProjectDocument(legacyProject).styles.label.alignment).toBe("left");
   });
+
+  it("adds image metadata and its object atomically", () => {
+    const project = createProject();
+    const asset = { id: "asset-1", mediaType: "image/webp" as const, width: 640, height: 480 };
+    const image = {
+      id: "image-1",
+      type: "image" as const,
+      layerId: project.layers[0].id,
+      position: { x: 25, y: 40 },
+      rotation: 0,
+      zOrder: 0,
+      styleOverrides: {},
+      assetId: asset.id,
+      width: asset.width,
+      height: asset.height,
+      opacity: 1,
+    };
+
+    const result = applyCommand(project, { type: "image.add", object: image, asset });
+
+    expect(result.assets).toEqual([asset]);
+    expect(result.objects).toEqual([image]);
+  });
 });

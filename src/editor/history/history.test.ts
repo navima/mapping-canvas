@@ -49,4 +49,22 @@ describe("editor history", () => {
 
     expect(editorReducer(undone, { type: "redo" })).toBe(undone);
   });
+
+  it("replaces only the image asset and restores it through undo and redo", () => {
+    const project = createProject();
+    const asset = { id: "original", mediaType: "image/webp" as const, width: 40, height: 30 };
+    const image = {
+      id: "image-1", type: "image" as const, layerId: project.layers[0].id,
+      position: { x: 12, y: 24 }, rotation: 30, zOrder: 2, styleOverrides: {},
+      assetId: asset.id, width: 80, height: 60, opacity: 0.5,
+    };
+    const withImage = editorReducer(createEditorState(project), { type: "execute", command: { type: "image.add", object: image, asset } });
+    const replacement = { id: "replacement", mediaType: "image/webp" as const, width: 10, height: 20 };
+    const replaced = editorReducer(withImage, { type: "execute", command: { type: "image.replace", objectId: image.id, asset: replacement } });
+
+    expect(replaced.document.objects[0]).toEqual({ ...image, assetId: replacement.id });
+    const undone = editorReducer(replaced, { type: "undo" });
+    expect(undone.document.objects[0]).toEqual(image);
+    expect(editorReducer(undone, { type: "redo" }).document).toEqual(replaced.document);
+  });
 });

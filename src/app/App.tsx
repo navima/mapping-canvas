@@ -1,10 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Compass, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Settings2, Shapes, Trash2, Type, Undo2 } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
+import { AssetStore } from "../assets/assetStore";
+import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import type { CanvasObject, LabelAlignment, Point } from "../editor/model/document";
+import type { CanvasObject, ImageObject, LabelAlignment, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
@@ -23,12 +25,18 @@ export default function App() {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
+  const [assetStore] = useState(() => new AssetStore());
+  const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
+  const [pendingImageOperations, setPendingImageOperations] = useState(0);
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
   const labelTextInputRef = useRef<HTMLInputElement>(null);
+  const replacementInputRef = useRef<HTMLInputElement>(null);
+  const documentRef = useRef(document);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
+  const selectedImage = selectedObject?.type === "image" ? selectedObject : null;
   const objectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
     const objects = document.objects
@@ -43,6 +51,10 @@ export default function App() {
       });
     return { layer, objects };
   });
+
+  useEffect(() => {
+    documentRef.current = document;
+  }, [document]);
 
   useEffect(() => {
     if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
@@ -77,6 +89,75 @@ export default function App() {
     setSelectedObjectId(label.id);
   }
 
+  async function trackImageOperation(operation: () => Promise<void>) {
+    setPendingImageOperations((count) => count + 1);
+    try {
+      await operation();
+    } finally {
+      setPendingImageOperations((count) => count - 1);
+    }
+  }
+
+  async function importDroppedImages(files: File[], position: Point) {
+    const supportedFiles = files.filter(isSupportedImageFile);
+    if (supportedFiles.length === 0) {
+      setImageImportStatus("Drop a PNG, JPEG, or WebP image");
+      return;
+    }
+
+    const layer = document.layers[document.layers.length - 1];
+    const topZOrder = document.objects
+      .filter((object) => object.layerId === layer.id)
+      .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    let importedCount = 0;
+
+    for (const [index, file] of supportedFiles.entries()) {
+      try {
+        const imported = await importImageFile(file);
+        assetStore.set(imported.asset.id, imported.data);
+        const image: ImageObject = {
+          id: crypto.randomUUID(),
+          type: "image",
+          layerId: layer.id,
+          position: { x: position.x + index * 24, y: position.y + index * 24 },
+          rotation: 0,
+          zOrder: topZOrder + index + 1,
+          styleOverrides: {},
+          assetId: imported.asset.id,
+          width: imported.asset.width,
+          height: imported.asset.height,
+          opacity: document.styles.image.opacity,
+        };
+        try {
+          execute({ type: "image.add", object: image, asset: imported.asset });
+        } catch (error) {
+          assetStore.delete(imported.asset.id);
+          throw error;
+        }
+        setSelectedObjectId(image.id);
+        importedCount += 1;
+      } catch (error) {
+        setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
+      }
+    }
+
+    if (importedCount > 0) {
+      setImageImportStatus(`Added ${importedCount} ${importedCount === 1 ? "image" : "images"}`);
+    }
+  }
+
+  async function replaceImage(file: File, objectId: string) {
+    try {
+      const imported = await importImageFile(file);
+      if (!documentRef.current.objects.some((object) => object.id === objectId && object.type === "image")) return;
+      assetStore.set(imported.asset.id, imported.data);
+      execute({ type: "image.replace", objectId, asset: imported.asset });
+      setImageImportStatus("Image replaced");
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
+    }
+  }
+
   function commitTextDraft() {
     if (!selectedLabel || textDraft?.objectId !== selectedLabel.id) return;
     if (textDraft.text !== selectedLabel.text) {
@@ -107,6 +188,21 @@ export default function App() {
 
   function updateLabelAlignment(labelId: string, alignment: LabelAlignment) {
     execute({ type: "object.update", objectId: labelId, updates: { alignment } });
+  }
+
+  function updateImagePosition(imageId: string, axis: "x" | "y", rawValue: string) {
+    const value = Number(rawValue);
+    const image = document.objects.find((object) => object.id === imageId);
+    if (!Number.isFinite(value) || image?.type !== "image") return;
+    execute({ type: "object.update", objectId: imageId, updates: { position: { ...image.position, [axis]: value } } });
+  }
+
+  function updateImageProperty(imageId: string, property: "rotation" | "width" | "height" | "opacity", rawValue: string) {
+    const value = Number(rawValue);
+    if (!Number.isFinite(value)) return;
+    if ((property === "width" || property === "height") && value <= 0) return;
+    if (property === "opacity" && (value < 0 || value > 1)) return;
+    execute({ type: "object.update", objectId: imageId, updates: { [property]: value } });
   }
 
   function commitRotationDraft() {
@@ -182,6 +278,7 @@ export default function App() {
           <CanvasViewport
             document={document}
             camera={camera}
+            assetStore={assetStore}
             activeTool={activeTool}
             selectedObjectId={selectedObjectId}
             draftText={textDraft}
@@ -191,9 +288,20 @@ export default function App() {
             onCreateLabel={createLabel}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
             onCameraChange={setCamera}
+            onDropFiles={(files, position) => { void trackImageOperation(() => importDroppedImages(files, position)); }}
           />
+          {pendingImageOperations > 0 && (
+            <div className="image-progress-overlay">
+              <div className="image-progress-panel">
+                <span>Processing images...</span>
+                <div className="image-progress-track" role="progressbar" aria-label="Processing images">
+                  <span className="image-progress-indicator" />
+                </div>
+              </div>
+            </div>
+          )}
           <footer className="statusbar">
-            <span><span className="status-led" />Ready</span>
+            <span role="status" aria-live="polite">{pendingImageOperations > 0 ? <><span className="image-throbber" aria-hidden="true" />Processing images...</> : <><span className="status-led" aria-hidden="true" />{imageImportStatus ?? "Ready"}</>}</span>
             <span>{document.objects.length} {document.objects.length === 1 ? "object" : "objects"} <span className="status-separator">|</span> {document.layers.length} {document.layers.length === 1 ? "layer" : "layers"}</span>
             <span className="coordinates">X 0 <span className="status-separator">|</span> Y 0</span>
           </footer>
@@ -266,6 +374,27 @@ export default function App() {
                 </div>
                 <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedLabel.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete label</button>
+              </div>
+            ) : selectedImage ? (
+              <div className="properties-form">
+                <span className="asset-type-note">Embedded WebP image</span>
+                <input ref={replacementInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose replacement image" hidden onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void trackImageOperation(() => replaceImage(file, selectedImage.id));
+                }} />
+                <button className="replace-image" type="button" onClick={() => replacementInputRef.current?.click()}><ImagePlus size={14} />Replace image</button>
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input aria-label="Image position X" type="number" step="1" value={selectedImage.position.x} onChange={(event) => updateImagePosition(selectedImage.id, "x", event.currentTarget.value)} /></label>
+                  <label className="property-field"><span>Y</span><input aria-label="Image position Y" type="number" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} /></label>
+                </div>
+                <div className="property-row">
+                  <label className="property-field"><span>Width</span><input aria-label="Image width" type="number" min="1" step="1" value={selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} /></label>
+                  <label className="property-field"><span>Height</span><input aria-label="Image height" type="number" min="1" step="1" value={selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} /></label>
+                </div>
+                <label className="property-field"><span>Rotation</span><input aria-label="Image rotation" type="number" step="1" value={selectedImage.rotation} onChange={(event) => updateImageProperty(selectedImage.id, "rotation", event.currentTarget.value)} /></label>
+                <label className="property-field rotation-property"><span>Opacity <output>{Math.round(selectedImage.opacity * 100)}%</output></span><input aria-label="Image opacity" type="range" min="0" max="1" step="0.01" value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} /></label>
+                <button className="delete-object" type="button" aria-label="Delete selected image" onClick={() => { execute({ type: "object.remove", objectId: selectedImage.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete image</button>
               </div>
             ) : (
               <div className="empty-properties">

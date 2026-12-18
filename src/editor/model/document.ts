@@ -104,6 +104,8 @@ const projectDocumentSchema = z.object({
 
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>;
 export type CanvasObject = z.infer<typeof canvasObjectSchema>;
+export type ImageObject = z.infer<typeof imageSchema>;
+export type ProjectAsset = z.infer<typeof assetSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;

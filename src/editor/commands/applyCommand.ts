@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type LabelAlignment, type Point, type ProjectDocument, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type Point, type ProjectAsset, type ProjectDocument, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   position?: Point;
@@ -21,6 +21,8 @@ export type CanvasObjectUpdates = {
 
 export type EditorCommand =
   | { type: "object.add"; object: CanvasObject }
+  | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
+  | { type: "image.replace"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
   | { type: "scale.set"; scale: ScaleCalibration | null };
@@ -31,6 +33,33 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       throw new Error(`Object already exists: ${command.object.id}`);
     }
     return parseProjectDocument({ ...document, objects: [...document.objects, command.object] });
+  }
+
+  if (command.type === "image.add") {
+    if (document.objects.some((object) => object.id === command.object.id)) {
+      throw new Error(`Object already exists: ${command.object.id}`);
+    }
+    if (document.assets.some((asset) => asset.id === command.asset.id)) {
+      throw new Error(`Asset already exists: ${command.asset.id}`);
+    }
+    return parseProjectDocument({
+      ...document,
+      assets: [...document.assets, command.asset],
+      objects: [...document.objects, command.object],
+    });
+  }
+
+  if (command.type === "image.replace") {
+    const object = document.objects.find((item) => item.id === command.objectId);
+    if (!object || object.type !== "image") throw new Error(`Unknown image: ${command.objectId}`);
+    if (document.assets.some((asset) => asset.id === command.asset.id)) {
+      throw new Error(`Asset already exists: ${command.asset.id}`);
+    }
+    return parseProjectDocument({
+      ...document,
+      assets: [...document.assets, command.asset],
+      objects: document.objects.map((item) => item.id === object.id ? { ...object, assetId: command.asset.id } : item),
+    });
   }
 
   if (command.type === "object.update") {

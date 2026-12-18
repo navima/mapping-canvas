@@ -224,6 +224,173 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Old Harbor");
 });
 
+test("drops a PNG, embeds it as WebP, renders it, and exposes image properties", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 80, y: 80 } });
+  const labelInput = page.getByRole("textbox", { name: "Label text" });
+  await labelInput.fill("Anchor");
+  await labelInput.press("Enter");
+  const beforeDrop = await canvas.screenshot();
+
+  const pngBytes = await page.evaluate(async () => {
+    const source = document.createElement("canvas");
+    source.width = 48;
+    source.height = 32;
+    const context = source.getContext("2d");
+    if (!context) throw new Error("Canvas context unavailable");
+    context.fillStyle = "#e84b2a";
+    context.fillRect(0, 0, source.width, source.height);
+    const blob = await new Promise<Blob>((resolve, reject) => source.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.evaluate(({ bytes, left, top }) => {
+    const host = document.querySelector<HTMLElement>("[data-canvas-host]");
+    if (!host) throw new Error("Canvas host not found");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    transfer.items.add(new File([new Uint8Array(bytes)], "overlay.png", { type: "image/png" }));
+    const init = { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: left + 300, clientY: top + 200 };
+    host.dispatchEvent(new DragEvent("dragenter", init));
+    host.dispatchEvent(new DragEvent("dragover", init));
+    host.dispatchEvent(new DragEvent("drop", init));
+  }, { bytes: pngBytes, left: bounds!.x, top: bounds!.y });
+
+  await expect(page.getByText("Added 2 images")).toBeVisible();
+  const imageRows = page.getByRole("button", { name: /Image [12], image, Layer 1/ });
+  await expect(imageRows).toHaveCount(2);
+  const imageRow = page.getByRole("button", { name: "Image 1, image, Layer 1" });
+  await expect(imageRow).toBeVisible();
+  await imageRow.click();
+  await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("48");
+  await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("32");
+
+  await page.getByRole("button", { name: "Anchor, label, Layer 1" }).click();
+  const afterDrop = await canvas.screenshot();
+  expect(Buffer.compare(beforeDrop, afterDrop)).not.toBe(0);
+});
+
+test("replaces an image in place and supports undo and redo", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const images = await page.evaluate(async () => {
+    async function png(color: string, width: number, height: number) {
+      const source = document.createElement("canvas");
+      source.width = width;
+      source.height = height;
+      const context = source.getContext("2d");
+      if (!context) throw new Error("Canvas context unavailable");
+      context.fillStyle = color;
+      context.fillRect(0, 0, width, height);
+      const blob = await new Promise<Blob>((resolve, reject) => source.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }
+    return { original: await png("red", 48, 32), replacement: await png("blue", 16, 20) };
+  });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.evaluate(({ bytes, left, top }) => {
+    const host = document.querySelector<HTMLElement>("[data-canvas-host]");
+    if (!host) throw new Error("Canvas host not found");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "original.png", { type: "image/png" }));
+    host.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: left + 300, clientY: top + 200 }));
+  }, { bytes: images.original, left: bounds!.x, top: bounds!.y });
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+
+  await page.getByRole("spinbutton", { name: "Image width" }).fill("80");
+  await page.getByRole("spinbutton", { name: "Image height" }).fill("60");
+  await page.getByRole("spinbutton", { name: "Image rotation" }).fill("15");
+  const scene = canvas.locator("canvas").first();
+  const original = await scene.screenshot();
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Replace image" }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from(images.replacement) });
+  await expect(page.getByText("Image replaced")).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Image position X" })).toHaveValue("300");
+  await expect(page.getByRole("spinbutton", { name: "Image position Y" })).toHaveValue("200");
+  await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("80");
+  await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("60");
+  await expect(page.getByRole("spinbutton", { name: "Image rotation" })).toHaveValue("15");
+  await expect(page.getByText("1 object | 1 layer")).toBeVisible();
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  const replaced = await scene.screenshot();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).toBe(0);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(async () => Buffer.compare(replaced, await scene.screenshot())).toBe(0);
+});
+
+test("shows image processing until imports and replacements finish or fail", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = window.createImageBitmap.bind(window);
+    const gates: { release: () => void; fail: () => void }[] = [];
+    Object.assign(window, { imageDecodeGates: gates });
+    window.createImageBitmap = ((...args: Parameters<typeof createImageBitmap>) => new Promise<ImageBitmap>((resolve, reject) => {
+      gates.push({ release: () => { void original(...args).then(resolve, reject); }, fail: () => reject(new Error("Decode failed")) });
+    })) as typeof createImageBitmap;
+  });
+  await page.goto("/");
+  const pngBytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 16;
+    canvas.height = 16;
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  const canvas = page.locator("[data-canvas-host]");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.evaluate(({ bytes, left, top }) => {
+    const host = document.querySelector<HTMLElement>("[data-canvas-host]");
+    if (!host) throw new Error("Canvas host not found");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "first.png", { type: "image/png" }));
+    transfer.items.add(new File([new Uint8Array(bytes)], "second.png", { type: "image/png" }));
+    host.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: left + 100, clientY: top + 100 }));
+  }, { bytes: pngBytes, left: bounds!.x, top: bounds!.y });
+  const status = page.locator(".statusbar").getByRole("status");
+  const gateCount = () => page.evaluate(() => (window as unknown as { imageDecodeGates: unknown[] }).imageDecodeGates.length);
+  const release = (index: number, fail = false) => page.evaluate(({ index, fail }) => {
+    const gate = (window as unknown as { imageDecodeGates: { release: () => void; fail: () => void }[] }).imageDecodeGates[index];
+    if (fail) gate.fail(); else gate.release();
+  }, { index, fail });
+  const progress = page.getByRole("progressbar", { name: "Processing images" });
+  await expect.poll(gateCount).toBe(1);
+  await expect(status).toHaveText("Processing images...");
+  await expect(progress).toBeVisible();
+  await expect(progress).not.toHaveAttribute("aria-valuenow");
+  const progressBounds = await progress.boundingBox();
+  const viewport = page.viewportSize();
+  expect(progressBounds).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  expect(progressBounds!.x + progressBounds!.width / 2).toBeCloseTo(viewport!.width / 2, 0);
+  await release(0);
+  await expect.poll(gateCount).toBe(2);
+  await expect(status).toHaveText("Processing images...");
+  await page.getByLabel("Choose replacement image").setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from(pngBytes) });
+  await expect.poll(gateCount).toBe(3);
+  await release(1);
+  await expect(page.getByText("2 objects | 1 layer")).toBeVisible();
+  await expect(status).toHaveText("Processing images...");
+  await expect(progress).toBeVisible();
+  await release(2);
+  await expect(status).toHaveText("Image replaced");
+  await expect(progress).toHaveCount(0);
+
+  await page.getByLabel("Choose replacement image").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from(pngBytes) });
+  await expect.poll(gateCount).toBe(4);
+  await expect(status).toHaveText("Processing images...");
+  await expect(progress).toBeVisible();
+  await release(3, true);
+  await expect(status).toHaveText("Decode failed");
+  await expect(progress).toHaveCount(0);
+});
+
 test("object outliner scrolls with a thin scrollbar when full", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

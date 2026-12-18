@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Point, ProjectDocument } from "../editor/model/document";
+import { AssetStore } from "../assets/assetStore";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import CanvasImageRenderer from "./CanvasImageRenderer";
 import { getLabelAnchorOffset, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const gridSpacing = 48;
@@ -83,6 +85,7 @@ function getMeasurementCanvasDistance(measurement: Measurement): number {
 type CanvasViewportProps = {
   document: ProjectDocument;
   camera: CameraTransform;
+  assetStore: AssetStore;
   activeTool: Tool;
   selectedObjectId: string | null;
   draftText: { objectId: string; text: string } | null;
@@ -92,11 +95,13 @@ type CanvasViewportProps = {
   onCreateLabel: (position: Point) => void;
   onMoveObject: (objectId: string, position: Point) => void;
   onCameraChange: (camera: CameraTransform) => void;
+  onDropFiles?: (files: File[], position: Point) => void;
 };
 
 export default function CanvasViewport({
   document,
   camera,
+  assetStore,
   activeTool,
   selectedObjectId,
   draftText,
@@ -106,11 +111,13 @@ export default function CanvasViewport({
   onCreateLabel,
   onMoveObject,
   onCameraChange,
+  onDropFiles,
 }: CanvasViewportProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
@@ -158,14 +165,14 @@ export default function CanvasViewport({
     const y = gridOrigin.y + index * gridSpacing;
     return <Line key={`h-${index}`} points={[0, y, size.width, y]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
   });
-  const labels = document.layers.flatMap((layer) =>
+  const renderObjects = document.layers.flatMap((layer) =>
     layer.visible
       ? document.objects
-          .filter((object) => object.type === "label" && object.layerId === layer.id)
+          .filter((object) => (object.type === "label" || object.type === "image") && object.layerId === layer.id)
           .sort((left, right) => left.zOrder - right.zOrder)
       : [],
   );
-  const labelDescriptions = labels.map((object) => {
+  const labelDescriptions = renderObjects.map((object) => {
     if (object.type !== "label") return "";
     return draftText?.objectId === object.id ? draftText.text : object.text;
   }).filter(Boolean);
@@ -194,28 +201,33 @@ export default function CanvasViewport({
     return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters.toFixed(2)} m`;
   }
 
-  function findLabelAtPoint(position: Point) {
+  function findObjectAtPoint(position: Point) {
     for (const layer of [...document.layers].reverse()) {
       if (!layer.visible) continue;
-      const layerLabels = document.objects
-        .filter((object) => object.type === "label" && object.layerId === layer.id)
+      const layerObjects = document.objects
+        .filter((object) => (object.type === "label" || object.type === "image") && object.layerId === layer.id)
         .sort((left, right) => right.zOrder - left.zOrder);
 
-      for (const label of layerLabels) {
-        if (label.type !== "label") continue;
-        const text = draftText?.objectId === label.id ? draftText.text : label.text;
-        const rotation = draftRotation?.objectId === label.id ? draftRotation.rotation : label.rotation;
-        const collider = getLabelCollider(text, label.fontSize);
-        const labelPosition = getPositionPreservingLabelAnchor(label, text);
-        const anchorOffset = getLabelAnchorOffset(label.alignment, collider.width - 20);
-        const angle = (-rotation * Math.PI) / 180;
-        const deltaX = position.x - labelPosition.x - anchorOffset;
-        const deltaY = position.y - labelPosition.y;
-        const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + anchorOffset;
-        const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
-
-        if (localX >= -10 && localX <= collider.width - 10 && localY >= -5 && localY <= collider.height - 5) {
-          return label;
+      for (const object of layerObjects) {
+        if (object.type === "label") {
+          const text = draftText?.objectId === object.id ? draftText.text : object.text;
+          const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
+          const collider = getLabelCollider(text, object.fontSize);
+          const labelPosition = getPositionPreservingLabelAnchor(object, text);
+          const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
+          const angle = (-rotation * Math.PI) / 180;
+          const deltaX = position.x - labelPosition.x - anchorOffset;
+          const deltaY = position.y - labelPosition.y;
+          const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + anchorOffset;
+          const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
+          if (localX >= -10 && localX <= collider.width - 10 && localY >= -5 && localY <= collider.height - 5) return object;
+        } else if (object.type === "image") {
+          const angle = (-object.rotation * Math.PI) / 180;
+          const deltaX = position.x - object.position.x;
+          const deltaY = position.y - object.position.y;
+          const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle);
+          const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
+          if (localX >= 0 && localX <= object.width && localY >= 0 && localY <= object.height) return object;
         }
       }
     }
@@ -258,20 +270,20 @@ export default function CanvasViewport({
     if (pinchRef.current || interactionRef.current) return;
 
     const projectPosition = toProjectPosition(screenPosition);
-    const hitLabel = findLabelAtPoint(projectPosition);
     const measurementMode = middleButtonMeasure ? "middle" : interactionTool === "measure" ? "tool" : null;
     const existingPoints = measurementMode === "tool" && measurement?.active
       ? measurement.points
       : [];
     const measurementStart = existingPoints[existingPoints.length - 1] ?? projectPosition;
-    logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
+    const hitObject = findObjectAtPoint(projectPosition);
+    logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitObject?.id ?? null, (event.target as HTMLElement).tagName);
     interactionRef.current = {
       pointerId: event.pointerId,
       tool: interactionTool,
       start: screenPosition,
-      objectId: interactionTool === "select" ? hitLabel?.id ?? null : null,
-      origin: interactionTool === "select" && hitLabel
-        ? hitLabel.position
+      objectId: interactionTool === "select" ? hitObject?.id ?? null : null,
+      origin: interactionTool === "select" && hitObject
+        ? hitObject.position
         : measurementMode ? measurementStart : null,
       cameraOrigin: camera,
       moved: false,
@@ -287,7 +299,7 @@ export default function CanvasViewport({
         active: true,
       });
     }
-    if (interactionTool === "select" && hitLabel) onSelect(hitLabel.id);
+      if (interactionTool === "select" && hitObject) onSelect(hitObject.id);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -435,7 +447,7 @@ export default function CanvasViewport({
 
   return (
     <div
-      className={`canvas-host ${activeTool === "pan" ? "is-pan-tool" : ""} ${isPanning ? "is-panning" : ""}`}
+      className={`canvas-host ${activeTool === "pan" ? "is-pan-tool" : ""} ${isPanning ? "is-panning" : ""} ${isFileDragOver ? "is-file-drag-over" : ""}`}
       ref={containerRef}
       data-canvas-host
       role="group"
@@ -444,6 +456,26 @@ export default function CanvasViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onDragEnter={(event) => {
+        if (Array.from(event.dataTransfer.types).includes("Files")) setIsFileDragOver(true);
+      }}
+      onDragOver={(event) => {
+        if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setIsFileDragOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsFileDragOver(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setIsFileDragOver(false);
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length === 0) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        onDropFiles?.(files, toProjectPosition({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }));
+      }}
       onContextMenu={(event) => event.preventDefault()}
       onAuxClick={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
@@ -451,12 +483,12 @@ export default function CanvasViewport({
         const bounds = event.currentTarget.getBoundingClientRect();
         const screenPosition = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
         const position = toProjectPosition(screenPosition);
-        const label = findLabelAtPoint(position);
-        logPointerHitDetection("doubleclick:focus-label", activeTool, position, label?.id ?? null, (event.target as HTMLElement).tagName);
-        if (!label) return;
+        const object = findObjectAtPoint(position);
+        logPointerHitDetection("doubleclick:focus-label", activeTool, position, object?.id ?? null, (event.target as HTMLElement).tagName);
+        if (object?.type !== "label") return;
         event.preventDefault();
-        onSelect(label.id);
-        onFocusLabel(label.id);
+        onSelect(object.id);
+        onFocusLabel(object.id);
       }}
     >
       {size.width > 0 && size.height > 0 && (
@@ -472,7 +504,11 @@ export default function CanvasViewport({
             <Group x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
               {verticalLines}
               {horizontalLines}
-              {labels.map((object) => {
+              {renderObjects.map((object) => {
+              if (object.type === "image") {
+                const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} />;
+              }
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
@@ -567,6 +603,9 @@ export default function CanvasViewport({
             </Group>
           </Layer>
         </Stage>
+      )}
+      {isFileDragOver && (
+        <div className="file-drop-overlay" aria-hidden="true">Drop image to add to map</div>
       )}
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">

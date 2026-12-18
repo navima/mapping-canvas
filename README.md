@@ -1,6 +1,6 @@
 # Mapping Canvas
 
-Mapping Canvas is a static React and TypeScript workspace for building maps on a canvas. The current MVP slice supports label placement, selection, movement, property editing, deletion, and undo/redo; other object types and full project workflows are being added in later milestones.
+Mapping Canvas is a static React and TypeScript workspace for building maps on a canvas. The current MVP supports label editing, PNG/JPEG/WebP drag-and-drop as lossless WebP assets, image selection and transforms, measurement, scale, canvas navigation, and undo/redo. Area/path drawing and the full project open/save UI remain future work.
 
 ## Run
 
@@ -30,4 +30,4 @@ The E2E matrix includes Brave when it is installed in a common system location. 
 - `src/assets`: in-memory image asset storage boundary.
 - `src/project-file`: ZIP archive read/write and project validation.
 
-The initial document has one visible layer, project style defaults, an asset manifest, and an optional scale calibration. The ZIP service currently round-trips the JSON document. WebP import/export, the remaining object types, and full layer/property workflows remain to be implemented against `project.md` and `technical-architecture.md`.
+The initial document has one visible layer, project style defaults, an asset manifest, and an optional scale. Project archives store JSON separately from referenced WebP asset bytes. Continue implementation against `project.md` and `technical-architecture.md`.
