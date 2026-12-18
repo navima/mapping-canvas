@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { applyCommand } from "../commands/applyCommand";
+import { createProject } from "./createProject";
+import { parseProjectDocument } from "./document";
+
+describe("project document foundation", () => {
+  it("creates a valid empty project with one visible layer", () => {
+    const project = createProject("Field notes");
+
+    expect(parseProjectDocument(project)).toEqual(project);
+    expect(project.layers).toHaveLength(1);
+    expect(project.objects).toEqual([]);
+  });
+
+  it("rejects objects without a valid layer", () => {
+    const project = createProject();
+    const object = {
+      id: "label-1",
+      type: "label" as const,
+      layerId: "missing-layer",
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      zOrder: 0,
+      styleOverrides: {},
+      text: "Harbor",
+      fontSize: 18,
+      color: "#26332d",
+    };
+
+    expect(() => applyCommand(project, { type: "object.add", object })).toThrow();
+  });
+});
