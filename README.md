@@ -22,6 +22,10 @@ npm run test:e2e:brave
 
 The E2E matrix includes Brave when it is installed in a common system location. If auto-detection does not find it, set `BRAVE_EXECUTABLE_PATH` to the browser executable before running the tests.
 
+## Deployment
+
+Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.
+
 ## Architecture
 
 - `src/app`: workspace shell and panels.
