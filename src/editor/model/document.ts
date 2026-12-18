@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const labelAlignmentSchema = z.enum(["left", "center", "right"]).default("left");
+const labelFontSchema = z.enum(["DM Sans", "DM Mono"]);
 const styleOverridesSchema = z.record(z.string(), z.unknown());
 
 const objectBaseSchema = z.object({
@@ -26,6 +27,7 @@ const labelSchema = objectBaseSchema.extend({
   type: z.literal("label"),
   text: z.string(),
   fontSize: z.number().positive().finite(),
+  fontFamily: labelFontSchema.optional(),
   color: z.string(),
   alignment: labelAlignmentSchema,
 });
@@ -108,6 +110,7 @@ export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type ImageObject = z.infer<typeof imageSchema>;
 export type ProjectAsset = z.infer<typeof assetSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
+export type LabelFont = z.infer<typeof labelFontSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;

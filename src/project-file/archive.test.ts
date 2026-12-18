@@ -7,9 +7,15 @@ import { readProjectArchive, writeProjectArchive } from "./archive";
 describe("project archive", () => {
   it("round-trips the versioned project document", async () => {
     const project = createProject("North coast");
-    const archive = await writeProjectArchive(project);
+    const document = { ...project, objects: [{
+      id: "label-1", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 10, y: 20 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "North coast", fontSize: 18, fontFamily: "DM Mono" as const,
+      color: "#26332d", alignment: "left" as const,
+    }] };
+    const archive = await writeProjectArchive(document);
 
-    await expect(readProjectArchive(archive)).resolves.toEqual(project);
+    await expect(readProjectArchive(archive)).resolves.toEqual(document);
   });
 
   it("keeps WebP assets out of JSON and restores their bytes", async () => {

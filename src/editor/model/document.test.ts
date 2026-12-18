@@ -52,6 +52,7 @@ describe("project document foundation", () => {
 
     expect(parseProjectDocument(legacyProject).objects[0]).toMatchObject({ alignment: "left" });
     expect(parseProjectDocument(legacyProject).objects[0].locked).toBeUndefined();
+    expect(parseProjectDocument(legacyProject).objects[0]).not.toHaveProperty("fontFamily");
     expect(parseProjectDocument(legacyProject).styles.label.alignment).toBe("left");
   });
 

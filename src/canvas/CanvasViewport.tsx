@@ -208,7 +208,7 @@ export default function CanvasViewport({
         if (object.type === "label") {
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-          const collider = getLabelCollider(text, object.fontSize);
+          const collider = getLabelCollider(text, object.fontSize, object.fontFamily);
           const labelPosition = getPositionPreservingLabelAnchor(object, text);
           const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
           const angle = (-rotation * Math.PI) / 180;
@@ -508,7 +508,7 @@ export default function CanvasViewport({
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-              const collider = getLabelCollider(text, object.fontSize);
+              const collider = getLabelCollider(text, object.fontSize, object.fontFamily);
               const selected = selectedObjectId === object.id;
               const labelPosition = getPositionPreservingLabelAnchor(object, text);
               const anchorOffset = getLabelAnchorOffset(object.alignment, collider.width - 20);
@@ -557,7 +557,7 @@ export default function CanvasViewport({
                     text={text}
                     width={collider.width - 20}
                     fontSize={object.fontSize}
-                    fontFamily="DM Sans"
+                    fontFamily={object.fontFamily ?? "DM Sans"}
                     align={object.alignment}
                     fill={object.color}
                     listening={false}

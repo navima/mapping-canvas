@@ -55,4 +55,22 @@ describe("label text anchoring", () => {
 
     expect(nextPosition).toBe(position);
   });
+
+  it("measures text changes using the label's selected font", () => {
+    const measuredFonts: string[] = [];
+    const measure = (text: string, _fontSize: number, fontFamily: string) => {
+      measuredFonts.push(fontFamily);
+      return text.length * 10;
+    };
+    getPositionPreservingLabelAnchor({
+      text: "Hi",
+      fontSize: 12,
+      fontFamily: "DM Mono",
+      alignment: "right",
+      rotation: 0,
+      position: { x: 100, y: 40 },
+    }, "Longer label", measure);
+
+    expect(measuredFonts).toEqual(["DM Mono", "DM Mono"]);
+  });
 });

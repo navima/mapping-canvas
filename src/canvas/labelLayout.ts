@@ -1,32 +1,33 @@
-import type { LabelAlignment, Point } from "../editor/model/document";
+import type { LabelAlignment, LabelFont, Point } from "../editor/model/document";
 
 export type LabelLayoutInput = {
   text: string;
   fontSize: number;
+  fontFamily?: LabelFont;
   alignment: LabelAlignment;
   rotation: number;
   position: Point;
 };
 
-type TextWidthMeasure = (text: string, fontSize: number) => number;
+type TextWidthMeasure = (text: string, fontSize: number, fontFamily: LabelFont) => number;
 
 let measurementContext: CanvasRenderingContext2D | null | undefined;
 
-function measureTextWidth(text: string, fontSize: number): number {
+function measureTextWidth(text: string, fontSize: number, fontFamily: LabelFont): number {
   if (measurementContext === undefined) {
     measurementContext = globalThis.document.createElement("canvas").getContext("2d");
   }
-  if (measurementContext) measurementContext.font = `${fontSize}px "DM Sans"`;
+  if (measurementContext) measurementContext.font = `${fontSize}px "${fontFamily}"`;
   return measurementContext?.measureText(text).width ?? text.length * fontSize * 0.7;
 }
 
-export function getLabelTextBoxWidth(text: string, fontSize: number, measure: TextWidthMeasure = measureTextWidth): number {
-  return Math.max(fontSize, measure(text, fontSize)) + 20;
+export function getLabelTextBoxWidth(text: string, fontSize: number, measure: TextWidthMeasure = measureTextWidth, fontFamily: LabelFont = "DM Sans"): number {
+  return Math.max(fontSize, measure(text, fontSize, fontFamily)) + 20;
 }
 
-export function getLabelCollider(text: string, fontSize: number) {
+export function getLabelCollider(text: string, fontSize: number, fontFamily?: LabelFont) {
   return {
-    width: getLabelTextBoxWidth(text, fontSize) + 20,
+    width: getLabelTextBoxWidth(text, fontSize, undefined, fontFamily) + 20,
     height: Math.max(fontSize * 1.5, 26) + 10,
   };
 }
@@ -45,8 +46,8 @@ export function getPositionPreservingLabelAnchor(
   if (label.alignment === "left" || nextText === label.text) return label.position;
 
   const alignmentFactor = label.alignment === "right" ? 1 : 0.5;
-  const widthDifference = getLabelTextBoxWidth(label.text, label.fontSize, measure)
-    - getLabelTextBoxWidth(nextText, label.fontSize, measure);
+  const widthDifference = getLabelTextBoxWidth(label.text, label.fontSize, measure, label.fontFamily)
+    - getLabelTextBoxWidth(nextText, label.fontSize, measure, label.fontFamily);
   const localOffset = widthDifference * alignmentFactor;
   const radians = (label.rotation * Math.PI) / 180;
 

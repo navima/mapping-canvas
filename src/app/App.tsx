@@ -6,7 +6,7 @@ import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import type { EditorCommand } from "../editor/commands/applyCommand";
-import type { CanvasObject, ImageObject, LabelAlignment, Point } from "../editor/model/document";
+import type { CanvasObject, ImageObject, LabelAlignment, LabelFont, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
@@ -381,6 +381,7 @@ export default function App() {
             {selectedLabel ? (
               <div className="properties-form">
                 <label className="property-field"><span>Text</span><input ref={labelTextInputRef} aria-label="Label text" type="text" value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
+                <label className="property-field"><span>Font</span><select value={selectedLabel.fontFamily ?? "DM Sans"} onChange={(event) => execute({ type: "object.update", objectId: selectedLabel.id, updates: { fontFamily: event.currentTarget.value as LabelFont } })}><option value="DM Sans">DM Sans</option><option value="DM Mono">DM Mono</option></select></label>
                 <div className="property-field">
                   <span>Justification</span>
                   <div className="justification-control" role="group" aria-label="Text justification">

@@ -1,4 +1,4 @@
-import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type Point, type ProjectAsset, type ProjectDocument, type ScaleCalibration } from "../model/document";
+import { parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type Point, type ProjectAsset, type ProjectDocument, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   position?: Point;
@@ -7,6 +7,7 @@ export type CanvasObjectUpdates = {
   locked?: boolean;
   text?: string;
   fontSize?: number;
+  fontFamily?: LabelFont;
   color?: string;
   alignment?: LabelAlignment;
   opacity?: number;

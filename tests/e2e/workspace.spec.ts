@@ -137,6 +137,25 @@ test("double-clicking a label focuses its text field", async ({ page }) => {
   await expect(textInput).toHaveJSProperty("selectionEnd", "New label".length);
 });
 
+test("changes label font with undo and redo", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const font = page.getByRole("combobox", { name: "Font" });
+  const scene = canvas.locator("canvas").first();
+  await expect(font).toHaveValue("DM Sans");
+  await page.evaluate(() => document.fonts.ready);
+  const original = await scene.screenshot();
+  await font.selectOption("DM Mono");
+  await expect(font).toHaveValue("DM Mono");
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(font).toHaveValue("DM Sans");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(font).toHaveValue("DM Mono");
+});
+
 test("label justification options update selection and canvas rendering", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
