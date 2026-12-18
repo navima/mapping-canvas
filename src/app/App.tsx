@@ -57,6 +57,24 @@ export default function App() {
   }, [document]);
 
   useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Delete") return;
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+      if (!selectedObjectId) return;
+
+      event.preventDefault();
+      dispatch({ type: "execute", command: { type: "object.remove", objectId: selectedObjectId } });
+      setSelectedObjectId(null);
+      setTextDraft(null);
+      setRotationDraft(null);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedObjectId]);
+
+  useEffect(() => {
     if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
     labelTextInputRef.current?.focus();
     labelTextInputRef.current?.select();

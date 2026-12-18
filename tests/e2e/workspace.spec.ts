@@ -47,7 +47,7 @@ test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(positionX).toHaveValue("44");
 
-  await page.getByRole("button", { name: "Delete selected object" }).click();
+  await page.keyboard.press("Delete");
   await expect(page.getByText("0 objects | 1 layer")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("1 object | 1 layer")).toBeVisible();
