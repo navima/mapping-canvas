@@ -133,3 +133,30 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await secondObject.click();
   await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Old Harbor");
 });
+
+test("pans the canvas without changing project coordinates", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+
+  await page.getByRole("button", { name: "Pan", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 600, bounds!.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 680, bounds!.y + 350);
+  await page.mouse.up();
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 260, y: 190 } });
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
+
+  await page.mouse.move(bounds!.x + 265, bounds!.y + 195);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 295, bounds!.y + 210);
+  await page.mouse.up();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("210");
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("155");
+});

@@ -52,6 +52,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .canvas-action:hover:not(:disabled) { color: #26332d; background: #edf0e9; }
 .meta-divider { height: 14px; border-left: 1px solid #d5dbd2; }
 .canvas-host { position: relative; flex: 1; overflow: hidden; background-color: var(--canvas); }
+.canvas-host.is-pan-tool { cursor: grab; }
+.canvas-host.is-panning { cursor: grabbing; }
 .canvas-host canvas { position: absolute; inset: 0; }
 .canvas-welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 11px; color: #93a096; font-size: 13px; pointer-events: none; }
 .welcome-mark { display: grid; place-items: center; width: 39px; height: 39px; border: 1px solid #d9e0d6; border-radius: 50%; color: #8b9b8c; font-size: 23px; font-weight: 300; }

@@ -6,7 +6,7 @@ import type { CanvasObject, Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 
-type Tool = "select" | "label";
+type Tool = "select" | "label" | "pan";
 
 function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
   if (type === "image") return <ImageIcon size={14} />;
@@ -128,7 +128,7 @@ export default function App() {
             <button className={`tool-button ${activeTool === "label" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("label")} title="Add label" aria-label="Add label" aria-pressed={activeTool === "label"}>
               <Type size={18} />
             </button>
-            <button className="tool-button" type="button" title="Pan (coming soon)" aria-label="Pan" disabled>
+            <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
               <Hand size={18} />
             </button>
             <button className="tool-button" type="button" title="Measure (coming soon)" aria-label="Measure" disabled>
@@ -141,7 +141,7 @@ export default function App() {
 
         <section className="canvas-column" aria-label="Editor">
           <div className="canvas-toolbar">
-            <div className="tool-label"><span className="tool-indicator" />{activeTool === "select" ? "Select" : "Add label"}</div>
+            <div className="tool-label"><span className="tool-indicator" />{activeTool === "select" ? "Select" : activeTool === "label" ? "Add label" : "Pan"}</div>
             <div className="canvas-actions">
               <button className="canvas-action" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={15} /></button>
               <button className="canvas-action" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={15} /></button>

@@ -4,13 +4,14 @@ import type { Point, ProjectDocument } from "../editor/model/document";
 
 const gridSpacing = 48;
 
-type Tool = "select" | "label";
+type Tool = "select" | "label" | "pan";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
   start: Point;
   objectId: string | null;
   origin: Point | null;
+  cameraOrigin: Point | null;
   moved: boolean;
 };
 type CanvasHitEvent = {
@@ -78,7 +79,9 @@ export default function CanvasViewport({
   onMoveObject,
 }: CanvasViewportProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [camera, setCamera] = useState<Point>({ x: 0, y: 0 });
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
 
@@ -93,12 +96,16 @@ export default function CanvasViewport({
     return () => observer.disconnect();
   }, []);
 
+  const gridOrigin = {
+    x: Math.floor(-camera.x / gridSpacing) * gridSpacing,
+    y: Math.floor(-camera.y / gridSpacing) * gridSpacing,
+  };
   const verticalLines = Array.from({ length: Math.ceil(size.width / gridSpacing) + 2 }, (_, index) => {
-    const x = index * gridSpacing;
+    const x = gridOrigin.x + index * gridSpacing;
     return <Line key={`v-${index}`} points={[x, 0, x, size.height]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
   });
   const horizontalLines = Array.from({ length: Math.ceil(size.height / gridSpacing) + 2 }, (_, index) => {
-    const y = index * gridSpacing;
+    const y = gridOrigin.y + index * gridSpacing;
     return <Line key={`h-${index}`} points={[0, y, size.width, y]} stroke="#e7ebe5" strokeWidth={1} listening={false} />;
   });
   const labels = document.layers.flatMap((layer) =>
@@ -116,6 +123,10 @@ export default function CanvasViewport({
   function getCanvasPosition(event: ReactPointerEvent<HTMLDivElement>): Point {
     const bounds = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  }
+
+  function toProjectPosition(position: Point): Point {
+    return { x: position.x - camera.x, y: position.y - camera.y };
   }
 
   function findLabelAtPoint(position: Point) {
@@ -148,18 +159,21 @@ export default function CanvasViewport({
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (interactionRef.current) return;
 
-    const position = getCanvasPosition(event);
-    const hitLabel = findLabelAtPoint(position);
-    logPointerHitDetection("pointerdown:manual-hit", activeTool, position, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
+    const screenPosition = getCanvasPosition(event);
+    const projectPosition = toProjectPosition(screenPosition);
+    const hitLabel = findLabelAtPoint(projectPosition);
+    logPointerHitDetection("pointerdown:manual-hit", activeTool, projectPosition, hitLabel?.id ?? null, (event.target as HTMLElement).tagName);
     interactionRef.current = {
       pointerId: event.pointerId,
       tool: activeTool,
-      start: position,
+      start: screenPosition,
       objectId: activeTool === "select" ? hitLabel?.id ?? null : null,
       origin: activeTool === "select" && hitLabel ? hitLabel.position : null,
+      cameraOrigin: activeTool === "pan" ? camera : null,
       moved: false,
     };
     if (activeTool === "select" && hitLabel) onSelect(hitLabel.id);
+    if (activeTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -170,7 +184,12 @@ export default function CanvasViewport({
     const position = getCanvasPosition(event);
     if (!interaction.moved && Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3) return;
     interaction.moved = true;
-    if (interaction.tool === "select" && interaction.objectId && interaction.origin) {
+    if (interaction.tool === "pan" && interaction.cameraOrigin) {
+      setCamera({
+        x: interaction.cameraOrigin.x + position.x - interaction.start.x,
+        y: interaction.cameraOrigin.y + position.y - interaction.start.y,
+      });
+    } else if (interaction.tool === "select" && interaction.objectId && interaction.origin) {
       setDragPreview({
         objectId: interaction.objectId,
         position: {
@@ -186,11 +205,16 @@ export default function CanvasViewport({
     if (!interaction || interaction.pointerId !== event.pointerId) return;
 
     const position = getCanvasPosition(event);
-    logPointerHitDetection("pointerup:commit", interaction.tool, position, interaction.objectId, (event.target as HTMLElement).tagName);
+    logPointerHitDetection("pointerup:commit", interaction.tool, toProjectPosition(position), interaction.objectId, (event.target as HTMLElement).tagName);
     interactionRef.current = null;
 
-    if (interaction.tool === "label" && !interaction.moved) {
-      onCreateLabel(position);
+    if (interaction.tool === "pan" && interaction.cameraOrigin && interaction.moved) {
+      setCamera({
+        x: interaction.cameraOrigin.x + position.x - interaction.start.x,
+        y: interaction.cameraOrigin.y + position.y - interaction.start.y,
+      });
+    } else if (interaction.tool === "label" && !interaction.moved) {
+      onCreateLabel(toProjectPosition(position));
     } else if (interaction.tool === "select" && interaction.objectId && interaction.origin && interaction.moved) {
       onMoveObject(interaction.objectId, {
         x: interaction.origin.x + position.x - interaction.start.x,
@@ -201,18 +225,22 @@ export default function CanvasViewport({
     }
 
     setDragPreview(null);
+    setIsPanning(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
   function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
     logPointerHitDetection("pointercancel", activeTool, getCanvasPosition(event), interactionRef.current?.objectId ?? null, (event.target as HTMLElement).tagName);
+    const interaction = interactionRef.current;
     interactionRef.current = null;
+    if (interaction?.tool === "pan" && interaction.cameraOrigin) setCamera(interaction.cameraOrigin);
     setDragPreview(null);
+    setIsPanning(false);
   }
 
   return (
     <div
-      className="canvas-host"
+      className={`canvas-host ${activeTool === "pan" ? "is-pan-tool" : ""} ${isPanning ? "is-panning" : ""}`}
       ref={containerRef}
       data-canvas-host
       role="group"
@@ -224,7 +252,8 @@ export default function CanvasViewport({
       onDoubleClick={(event) => {
         if (activeTool !== "select") return;
         const bounds = event.currentTarget.getBoundingClientRect();
-        const position = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        const screenPosition = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        const position = toProjectPosition(screenPosition);
         const label = findLabelAtPoint(position);
         logPointerHitDetection("doubleclick:focus-label", activeTool, position, label?.id ?? null, (event.target as HTMLElement).tagName);
         if (!label) return;
@@ -243,9 +272,10 @@ export default function CanvasViewport({
           onTap={(event) => logHitDetection("stage:tap", event, activeTool)}
         >
           <Layer>
-            {verticalLines}
-            {horizontalLines}
-            {labels.map((object) => {
+            <Group x={camera.x} y={camera.y}>
+              {verticalLines}
+              {horizontalLines}
+              {labels.map((object) => {
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
@@ -300,7 +330,8 @@ export default function CanvasViewport({
                   />
                 </Group>
               );
-            })}
+              })}
+            </Group>
           </Layer>
         </Stage>
       )}
