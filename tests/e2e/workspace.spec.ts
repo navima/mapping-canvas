@@ -276,6 +276,7 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await expect(labelSize).toHaveValue("22");
 
   await page.getByRole("button", { name: "Add label archetype" }).click();
+  await expect(page.getByRole("combobox", { name: "Archetype 1 parent archetype" }).locator("option:checked")).toHaveText("Project default");
   await page.getByRole("spinbutton", { name: "Archetype 1 font size" }).fill("28");
   const archetype = page.getByRole("combobox", { name: "Label archetype" });
   await archetype.selectOption({ label: "Archetype 1" });
@@ -305,6 +306,27 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await page.getByRole("button", { name: "New label, label, Labels" }).click();
   await expect(page.getByRole("combobox", { name: "Label archetype" })).toHaveValue(await archetype.inputValue());
   await expect(page.getByRole("spinbutton", { name: "Font size", exact: true })).toHaveValue("28");
+});
+
+test("deletes label archetypes and restores their references with undo", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Project settings" }).click();
+  await page.getByRole("button", { name: "Add label archetype" }).click();
+  await page.getByRole("button", { name: "Add label archetype" }).click();
+  await page.getByRole("combobox", { name: "Archetype 2 parent archetype" }).selectOption({ label: "Archetype 1" });
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
+  const archetype = page.getByRole("combobox", { name: "Label archetype" });
+  await archetype.selectOption({ label: "Archetype 1" });
+
+  await page.getByRole("button", { name: "Delete Archetype 1 archetype" }).click();
+  await expect(archetype.locator("option:checked")).toHaveText("Default");
+  await expect(page.getByRole("combobox", { name: "Archetype 2 parent archetype" }).locator("option:checked")).toHaveText("Project default");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(archetype.locator("option:checked")).toHaveText("Archetype 1");
+  await expect(page.getByRole("combobox", { name: "Archetype 2 parent archetype" }).locator("option:checked")).toHaveText("Archetype 1");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(archetype.locator("option:checked")).toHaveText("Default");
 });
 
 test("renames the current project and uses the name when saving", async ({ page }) => {

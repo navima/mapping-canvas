@@ -168,6 +168,26 @@ describe("project document foundation", () => {
     expect(resolveLabelStyle(resetArchetype, resetArchetype.objects[0] as typeof label).fontSize).toBe(20);
   });
 
+  it("removes an archetype and reassigns its labels and children", () => {
+    const project = createProject();
+    const label = {
+      id: "city-label", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: { color: "#abcdef" },
+      archetypeId: "city", text: "Harbor", fontSize: 18, color: "#26332d", alignment: "left" as const,
+    };
+    const document = parseProjectDocument({ ...project, objects: [label], labelArchetypes: [
+      ...project.labelArchetypes!,
+      { id: "city", name: "City", parentId: "default", style: { fontSize: 24 } },
+      { id: "capital", name: "Capital", parentId: "city", style: { alignment: "center" } },
+    ] });
+    const result = applyCommand(document, { type: "label-archetype.remove", archetypeId: "city" });
+    expect(result.labelArchetypes?.map((item) => item.id)).toEqual(["default", "capital"]);
+    expect(result.labelArchetypes?.find((item) => item.id === "capital")).toMatchObject({ parentId: "default", style: { alignment: "center" } });
+    expect(result.objects[0]).toMatchObject({ archetypeId: "default", styleOverrides: { color: "#abcdef" } });
+    expect(() => applyCommand(result, { type: "label-archetype.remove", archetypeId: "default" })).toThrow("Cannot remove the default label archetype");
+    expect(() => applyCommand(result, { type: "label-archetype.remove", archetypeId: "missing" })).toThrow("Unknown label archetype");
+  });
+
   it("adds image metadata and its object atomically", () => {
     const project = createProject();
     const asset = { id: "asset-1", mediaType: "image/webp" as const, width: 640, height: 480 };

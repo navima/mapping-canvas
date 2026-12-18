@@ -39,6 +39,7 @@ export type EditorCommand =
   | { type: "label-default.update"; updates: LabelStyle }
   | { type: "label-archetype.add"; archetype: LabelArchetype }
   | { type: "label-archetype.update"; archetypeId: string; updates: Partial<Pick<LabelArchetype, "name" | "parentId">> & { style?: LabelStyle } }
+  | { type: "label-archetype.remove"; archetypeId: string }
   | { type: "label-archetype.style-reset"; archetypeId: string; property: keyof LabelStyle }
   | { type: "canvas.update"; background: string }
   | { type: "scale.set"; scale: ScaleCalibration | null };
@@ -112,6 +113,21 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       style: command.updates.style ? { ...archetype.style, ...command.updates.style } : archetype.style,
     };
     return parseProjectDocument({ ...document, labelArchetypes: updated });
+  }
+
+  if (command.type === "label-archetype.remove") {
+    const archetypes = document.labelArchetypes ?? [];
+    const archetype = archetypes.find((item) => item.id === command.archetypeId);
+    if (!archetype) throw new Error(`Unknown label archetype: ${command.archetypeId}`);
+    if (archetype.id === "default") throw new Error("Cannot remove the default label archetype");
+    const labelFallback = archetype.parentId ?? archetypes.find((item) => item.id === "default")?.id;
+    return parseProjectDocument({
+      ...document,
+      labelArchetypes: archetypes.filter((item) => item.id !== archetype.id).map((item) =>
+        item.parentId === archetype.id ? { ...item, parentId: archetype.parentId ?? null } : item),
+      objects: document.objects.map((object) =>
+        object.type === "label" && object.archetypeId === archetype.id ? { ...object, archetypeId: labelFallback } : object),
+    });
   }
 
   if (command.type === "label-archetype.style-reset") {

@@ -466,7 +466,7 @@ export default function App() {
     const archetypes = document.labelArchetypes ?? [];
     execute({
       type: "label-archetype.add",
-      archetype: { id: crypto.randomUUID(), name: `Archetype ${archetypes.length}`, parentId: "default", style: {} },
+      archetype: { id: crypto.randomUUID(), name: `Archetype ${archetypes.length}`, parentId: null, style: {} },
     });
   }
 
@@ -801,6 +801,7 @@ export default function App() {
                 const inheritedStyle = resolveLabelArchetypeStyle(document, archetype.id);
                 const canReset = (property: keyof LabelStyle) => Object.hasOwn(archetype.style, property);
                 return <div className="archetype-editor" key={archetype.id}>
+                  <div className="setting-heading"><span className="setting-name">{archetype.name}</span><button className="small-icon-button" type="button" title={`Delete ${archetype.name} archetype`} aria-label={`Delete ${archetype.name} archetype`} onClick={() => execute({ type: "label-archetype.remove", archetypeId: archetype.id })}><Trash2 size={15} /></button></div>
                   <label className="property-field"><span>Name</span><input key={`${archetype.id}-${archetype.name}`} aria-label={`${archetype.name} archetype name`} defaultValue={archetype.name} onBlur={(event) => { const name = event.currentTarget.value.trim(); if (name && name !== archetype.name) execute({ type: "label-archetype.update", archetypeId: archetype.id, updates: { name } }); else event.currentTarget.value = archetype.name; }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                   <label className="property-field"><span>Parent</span><select aria-label={`${archetype.name} parent archetype`} value={archetype.parentId ?? ""} onChange={(event) => updateArchetypeParent(archetype.id, event.currentTarget.value)}><option value="">Project default</option>{(document.labelArchetypes ?? []).filter((candidate) => candidate.id !== archetype.id && canUseAsArchetypeParent(archetype.id, candidate.id)).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label>
                   <label className="property-field"><span>Font</span><div className="property-control"><select aria-label={`${archetype.name} font`} value={inheritedStyle.fontFamily} onChange={(event) => updateArchetypeStyle(archetype.id, "fontFamily", event.currentTarget.value)}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select><button className="style-reset" type="button" title="Reset archetype font" aria-label={`Reset ${archetype.name} font`} disabled={!canReset("fontFamily")} onClick={() => resetArchetypeStyle(archetype.id, "fontFamily")}><RotateCcw size={13} /></button></div></label>
