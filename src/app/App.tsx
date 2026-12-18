@@ -742,7 +742,9 @@ export default function App() {
           />
           {(document.fonts?.length ?? 0) > 0 && <ul className="font-list">{document.fonts?.map((font) => <li key={font.id}>{font.name}</li>)}</ul>}
           {fontImportStatus && <span className="font-status" role="status">{fontImportStatus}</span>}
-          {isProjectSettingsOpen && <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
+        </aside>
+        {isProjectSettingsOpen && <aside className="project-settings-column" aria-label="Project settings">
+          <section className="project-settings" id="project-settings" aria-labelledby="project-settings-heading">
             <div className="panel-heading">
               <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
               <button className="small-icon-button" type="button" title="Close project settings" aria-label="Close project settings" onClick={() => setIsProjectSettingsOpen(false)}><X size={15} /></button>
@@ -817,8 +819,8 @@ export default function App() {
                 <span>m / unit</span>
               </label>
             </div>
-          </section>}
-        </aside>
+          </section>
+        </aside>}
       </div>
     </main>
   );
