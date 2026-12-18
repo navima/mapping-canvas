@@ -310,6 +310,8 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
 test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
+  await expect(page.getByRole("heading", { name: "Project Settings" })).toBeVisible();
+  await expect(page.getByText("Scale", { exact: true })).toBeVisible();
   const scaleInput = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
   await scaleInput.fill("2.5");
   await scaleInput.press("Enter");

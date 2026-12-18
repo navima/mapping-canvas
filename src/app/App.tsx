@@ -275,24 +275,29 @@ export default function App() {
               </div>
             )}
           </section>
-          <div className="inspector-footer">
-            <span className="scale-label">PROJECT SCALE</span>
-            <span className="scale-value">{document.scale ? `1 unit = ${(document.scale.meters / document.scale.canvasDistance).toPrecision(3)} m` : "Not set"}</span>
-            <label className="scale-input-field">
-              <input
-                key={document.scale ? `${document.scale.canvasDistance}-${document.scale.meters}` : "unset"}
-                aria-label="Meters per canvas unit"
-                type="number"
-                min="0.000001"
-                step="any"
-                placeholder="Not set"
-                defaultValue={document.scale ? document.scale.meters / document.scale.canvasDistance : ""}
-                onBlur={(event) => updateScaleMetersPerCanvasUnit(event.currentTarget.value)}
-                onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-              />
-              <span>m / unit</span>
-            </label>
-          </div>
+          <section className="project-settings" aria-labelledby="project-settings-heading">
+            <div className="panel-heading">
+              <div className="panel-title"><Settings2 size={15} /><h2 id="project-settings-heading">Project Settings</h2></div>
+            </div>
+            <div className="setting-item">
+              <span className="setting-name">Scale</span>
+              <span className="scale-value">{document.scale ? `1 unit = ${(document.scale.meters / document.scale.canvasDistance).toPrecision(3)} m` : "Not set"}</span>
+              <label className="scale-input-field">
+                <input
+                  key={document.scale ? `${document.scale.canvasDistance}-${document.scale.meters}` : "unset"}
+                  aria-label="Meters per canvas unit"
+                  type="number"
+                  min="0.000001"
+                  step="any"
+                  placeholder="Not set"
+                  defaultValue={document.scale ? document.scale.meters / document.scale.canvasDistance : ""}
+                  onBlur={(event) => updateScaleMetersPerCanvasUnit(event.currentTarget.value)}
+                  onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                />
+                <span>m / unit</span>
+              </label>
+            </div>
+          </section>
         </aside>
       </div>
     </main>
