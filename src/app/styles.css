@@ -116,6 +116,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .properties-section .panel-heading { margin-bottom: 16px; }
 .lock-property { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: #b7c4b8; font-size: 11px; cursor: pointer; }
 .lock-property input { margin: 0; accent-color: var(--accent); }
+.z-order-property { margin-bottom: 12px; }
 .empty-properties { display: flex; align-items: center; flex-direction: column; gap: 8px; padding: 21px 10px; color: #87948b; text-align: center; }
 .empty-ring { width: 34px; height: 34px; display: grid; place-items: center; margin-bottom: 3px; border: 1px solid #3c4a41; border-radius: 50%; color: #91a096; }
 .empty-properties strong { color: #c1ccc3; font-size: 11px; font-weight: 500; }

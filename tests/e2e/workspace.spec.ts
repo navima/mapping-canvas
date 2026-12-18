@@ -194,6 +194,15 @@ test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(positionX).toHaveValue("44");
 
+  const zOrder = page.getByRole("spinbutton", { name: "Z-order" });
+  await zOrder.fill("3");
+  await zOrder.press("Enter");
+  await expect(zOrder).toHaveValue("3");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(zOrder).toHaveValue("0");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(zOrder).toHaveValue("3");
+
   await page.keyboard.press("Delete");
   await expect(page.getByText("0 objects | 1 layer")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();

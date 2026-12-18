@@ -283,6 +283,16 @@ export default function App() {
     execute({ type: "object.update", objectId: imageId, updates: { [property]: value } });
   }
 
+  function updateObjectZOrder(objectId: string, rawValue: string): number | null {
+    const value = Number(rawValue);
+    const object = document.objects.find((item) => item.id === objectId);
+    if (!rawValue.trim() || !Number.isSafeInteger(value) || value < 0 || !object) return null;
+    if (value !== object.zOrder) {
+      execute({ type: "object.update", objectId, updates: { zOrder: value } });
+    }
+    return value;
+  }
+
   function commitRotationDraft() {
     if (!selectedLabel || rotationDraft?.objectId !== selectedLabel.id) return;
     if (rotationDraft.rotation !== selectedLabel.rotation) {
@@ -441,6 +451,9 @@ export default function App() {
             <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div></div>
             {selectedObject && (
               <label className="lock-property"><input type="checkbox" checked={selectedObject.locked ?? false} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { locked: event.currentTarget.checked } })} />Lock position</label>
+            )}
+            {selectedObject && (
+              <label className="property-field z-order-property"><span>Z-order</span><input key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" type="number" min="0" step="1" defaultValue={selectedObject.zOrder} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
             )}
             {selectedLabel ? (
               <div className="properties-form">
