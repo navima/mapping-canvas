@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 function isRed(pixel: number[]) {
@@ -7,6 +7,13 @@ function isRed(pixel: number[]) {
 
 function isBlue(pixel: number[]) {
   return pixel[0] <= 1 && pixel[1] <= 1 && pixel[2] >= 254;
+}
+
+function canvasScale(page: Page) {
+  return page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ scaleX: () => number }> }> } }).Konva;
+    return konva.stages[0].find("Group")[0].scaleX();
+  });
 }
 
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {
@@ -1099,9 +1106,8 @@ test("zooms around the mouse wheel position", async ({ page }) => {
   await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
   await page.mouse.wheel(0, -250);
   expect(passiveWheelErrors).toEqual([]);
-  const zoomLevel = page.getByLabel("Zoom level");
-  await expect(zoomLevel).not.toHaveText("100%");
-  const scale = Number((await zoomLevel.innerText()).replace("%", "")) / 100;
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+  const scale = await canvasScale(page);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 300 + (180 - 300) * scale, y: 200 + (140 - 200) * scale } });
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
@@ -1143,7 +1149,7 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
     sendPointer("pointerup", 1, 50, 100, 0);
   }, { left: bounds!.x, top: bounds!.y });
 
-  await expect(page.getByLabel("Zoom level")).toHaveText("200%");
+  await expect.poll(() => canvasScale(page)).toBe(2);
   await canvas.click({ position: { x: 310, y: 180 } });
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
