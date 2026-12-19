@@ -789,6 +789,13 @@ for (const shape of [
     await expect(slider).toHaveValue("0.5");
     await page.getByRole("button", { name: "Redo" }).click();
     await expect(slider).toHaveValue("1");
+    const number = page.getByRole("spinbutton", { name: `${shape.label} value` });
+    await expect(number).toHaveValue("100");
+    await number.fill("37");
+    await number.press("Enter");
+    await expect(slider).toHaveValue("0.37");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(slider).toHaveValue("1");
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await canvas.click({ position: { x: 500, y: 350 } });
     await expect(slider).toHaveCount(0);
@@ -841,6 +848,22 @@ for (const shape of [
     await expect(positionY).toHaveValue("180");
   });
 }
+
+test("sets slider rotation explicitly as one undoable edit", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 240, y: 180 } });
+  const slider = page.getByRole("slider", { name: "Rotation" });
+  const number = page.getByRole("spinbutton", { name: "Rotation value" });
+  await number.fill("45");
+  await number.press("Enter");
+  await expect(slider).toHaveValue("45");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(slider).toHaveValue("0");
+  await expect(number).toHaveValue("0");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(number).toHaveValue("45");
+});
 
 test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.goto("/");

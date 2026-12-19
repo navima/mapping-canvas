@@ -1,4 +1,5 @@
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { RotateCcw } from "lucide-react";
 
 type ResetAction = { label: string; title?: string; disabled?: boolean; onReset: () => void };
@@ -71,8 +72,30 @@ export function NumericInput({ label, className, reset, inline, onPointerDown, o
   }} /></Field>;
 }
 
-export function SliderInput({ label, className, reset, ...props }: InputProps) {
-  return <Field label={label} className={className} reset={reset}><input type="range" {...props} /></Field>;
+export function SliderInput({ label, className, reset, displayScale = 1, ...props }: InputProps & { displayScale?: number }) {
+  const rangeRef = useRef<HTMLInputElement>(null);
+  const onBlurRef = useRef(props.onBlur);
+  const [uncontrolledValue, setUncontrolledValue] = useState(props.defaultValue ?? 50);
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = Number(props.value ?? uncontrolledValue);
+  const inputLabel = typeof props["aria-label"] === "string" ? props["aria-label"] : typeof label === "string" ? label : "Slider";
+  const scaled = (amount: string | number | undefined) => amount === undefined ? undefined : Number(amount) * displayScale;
+  useLayoutEffect(() => { onBlurRef.current = props.onBlur; }, [props.onBlur]);
+
+  return <Field label={label} className={className} reset={reset}><div className="slider-control"><input type="range" {...props} ref={rangeRef} onChange={(event) => {
+    setUncontrolledValue(event.currentTarget.value);
+    props.onChange?.(event);
+  }} /><input type="number" aria-label={`${inputLabel} value`} min={scaled(props.min)} max={scaled(props.max)} step={props.step === "any" ? "any" : scaled(props.step)} disabled={props.disabled} readOnly={props.readOnly} value={draft ?? String(Number((value * displayScale).toPrecision(15)))} onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={(event) => {
+    const range = rangeRef.current;
+    const next = event.currentTarget.valueAsNumber;
+    if (range && Number.isFinite(next)) {
+      const previous = range.value;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(range, String(next / displayScale));
+      if (range.value !== previous) flushSync(() => range.dispatchEvent(new Event("input", { bubbles: true })));
+    }
+    setDraft(null);
+    onBlurRef.current?.(event);
+  }} /></div></Field>;
 }
 
 export function ColorInput({ label, className, reset, ...props }: InputProps) {

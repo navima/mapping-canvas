@@ -135,6 +135,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .property-field input[type="number"]:focus, .scale-input-field input[type="number"]:focus { cursor: text; }
 .property-field textarea { height: 64px; min-height: 48px; padding: 7px 8px; line-height: 1.4; resize: vertical; }
 .property-field input[type="range"] { height: 18px; padding: 0; accent-color: var(--accent); border: 0; background: transparent; cursor: ew-resize; }
+.slider-control { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.slider-control input[type="range"] { min-width: 0; flex: 1; }
+.property-field .slider-control input[type="number"] { width: 64px; flex: 0 0 64px; padding: 0 5px; cursor: text; touch-action: auto; }
+.property-row .slider-control { flex-wrap: wrap; }
+.property-row .slider-control input[type="range"] { flex-basis: 100%; }
 .property-control { min-width: 0; display: flex; align-items: center; gap: 4px; }
 .property-control > :first-child { min-width: 0; flex: 1; }
 .property-field input[type="color"] { width: 100%; padding: 3px; cursor: pointer; }

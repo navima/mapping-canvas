@@ -40,6 +40,22 @@ describe("property inputs", () => {
     expect(reset).toHaveBeenCalledOnce();
   });
 
+  it("sets slider values explicitly and clamps them to the range", () => {
+    const changed = vi.fn();
+    const committed = vi.fn();
+    render(<SliderInput label="Opacity" min="0" max="1" step="0.01" displayScale={100} defaultValue={0.5} onChange={(event) => changed(event.currentTarget.value)} onBlur={committed} />);
+    const number = screen.getByRole("spinbutton", { name: "Opacity value" });
+    expect((number as HTMLInputElement).value).toBe("50");
+    fireEvent.change(number, { target: { value: "75" } });
+    fireEvent.blur(number);
+    expect(changed).toHaveBeenLastCalledWith("0.75");
+    expect(committed).toHaveBeenCalledOnce();
+    fireEvent.change(number, { target: { value: "150" } });
+    fireEvent.blur(number);
+    expect(changed).toHaveBeenLastCalledWith("1");
+    expect((number as HTMLInputElement).value).toBe("100");
+  });
+
   it("reports choices and exposes their selected state", () => {
     const changed = vi.fn();
     const reset = vi.fn();
