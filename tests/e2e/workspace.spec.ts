@@ -478,6 +478,51 @@ test("locks object dragging and restores movement when unlocked", async ({ page 
   await expect(positionX).toHaveValue("280");
 });
 
+for (const shape of [
+  { name: "line", tool: "Draw road", position: "Path", body: { x: 270, y: 160 } },
+  { name: "region", tool: "Draw region", position: "Region", body: { x: 270, y: 200 } },
+]) {
+  test(`locks ${shape.name} body and vertex dragging`, async ({ page }) => {
+    await page.goto("/");
+    const canvasHost = page.locator("[data-canvas-host]");
+    await page.getByRole("button", { name: shape.tool }).click();
+    await canvasHost.click({ position: { x: 200, y: 160 } });
+    if (shape.name === "region") {
+      await canvasHost.click({ position: { x: 340, y: 160 } });
+      await canvasHost.click({ position: { x: 340, y: 280 } });
+      await canvasHost.dblclick({ position: { x: 200, y: 280 } });
+    } else {
+      await canvasHost.dblclick({ position: { x: 340, y: 160 } });
+    }
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    const lock = page.getByRole("checkbox", { name: "Lock position" });
+    const positionX = page.getByRole("spinbutton", { name: `${shape.position} position X` });
+    const positionY = page.getByRole("spinbutton", { name: `${shape.position} position Y` });
+    await lock.check();
+    const bounds = await canvasHost.boundingBox();
+    expect(bounds).not.toBeNull();
+    for (const point of [shape.body, { x: 202, y: 162 }]) {
+      await page.mouse.move(bounds!.x + point.x, bounds!.y + point.y);
+      await page.mouse.down();
+      await page.mouse.move(bounds!.x + point.x + 40, bounds!.y + point.y + 20);
+      await page.mouse.up();
+      await expect(positionX).toHaveValue("200");
+      await expect(positionY).toHaveValue("160");
+    }
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(lock).not.toBeChecked();
+    await page.getByRole("button", { name: "Redo" }).click();
+    await expect(lock).toBeChecked();
+    await lock.uncheck();
+    await page.mouse.move(bounds!.x + shape.body.x, bounds!.y + shape.body.y);
+    await page.mouse.down();
+    await page.mouse.move(bounds!.x + shape.body.x + 40, bounds!.y + shape.body.y + 20);
+    await page.mouse.up();
+    await expect(positionX).toHaveValue("240");
+    await expect(positionY).toHaveValue("180");
+  });
+}
+
 test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Mapping Canvas home" })).toBeVisible();
