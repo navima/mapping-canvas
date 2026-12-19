@@ -685,6 +685,33 @@ test("saves and reopens a self-contained project file", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
+test("loads a project from a query URL on launch", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Harbor");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+
+  const projectUrl = new URL("/shared.maproj?source=fixture&token=public", page.url()).toString();
+  await page.route((url) => url.href === projectUrl, (route) => route.fulfill({
+    status: 200,
+    contentType: "application/zip",
+    body: readFileSync(projectPath!),
+  }));
+  await page.goto(`/?projectUrl=${encodeURIComponent(projectUrl)}`);
+
+  await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("Loaded shared.maproj");
+});
+
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {
   await page.goto("/");
   const canvasHost = page.locator("[data-canvas-host]");

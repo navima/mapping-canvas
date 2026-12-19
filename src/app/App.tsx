@@ -14,6 +14,7 @@ import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput,
 
 type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
+const maxRemoteProjectSize = 100 * 1024 * 1024;
 
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
@@ -63,6 +64,8 @@ export default function App() {
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
   const saveProjectRef = useRef<() => Promise<void>>(async () => {});
+  const loadProjectRef = useRef<(source: File | string) => Promise<void>>(async () => {});
+  const hasStartedQueryProjectLoad = useRef(false);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
@@ -263,12 +266,57 @@ export default function App() {
   }
   saveProjectRef.current = saveProject;
 
-  async function loadProject(file: File) {
+  async function loadProject(source: File | string) {
     if (isLoadingProject || pendingImageOperations > 0 || isImportingFont) return;
     setIsLoadingProject(true);
     const restoredAssets = new AssetStore();
+    let fileName = typeof source === "string" ? "Remote project.maproj" : source.name;
     try {
-      const archivedDocument = await readProjectArchive(file, restoredAssets);
+      let projectBlob: Blob;
+      if (typeof source === "string") {
+        const projectUrl = new URL(source, window.location.href);
+        if (projectUrl.protocol !== "http:" && projectUrl.protocol !== "https:") {
+          throw new Error("Project URL must use HTTP or HTTPS");
+        }
+        const urlFileName = projectUrl.pathname.split("/").pop();
+        if (urlFileName) {
+          try {
+            fileName = decodeURIComponent(urlFileName);
+          } catch {
+            fileName = urlFileName;
+          }
+        }
+        setImageImportStatus(`Loading ${fileName}...`);
+        const response = await fetch(projectUrl);
+        if (!response.ok) throw new Error(`Unable to fetch project (${response.status})`);
+        const contentLength = Number(response.headers.get("content-length"));
+        if (Number.isFinite(contentLength) && contentLength > maxRemoteProjectSize) {
+          throw new Error("Remote project exceeds the 100 MiB size limit");
+        }
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("Project response has no body");
+        const chunks: Uint8Array[] = [];
+        let totalSize = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            totalSize += value.byteLength;
+            if (totalSize > maxRemoteProjectSize) {
+              await reader.cancel();
+              throw new Error("Remote project exceeds the 100 MiB size limit");
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        projectBlob = new Blob(chunks, { type: response.headers.get("content-type") ?? "application/zip" });
+      } else {
+        projectBlob = source;
+      }
+
+      const archivedDocument = await readProjectArchive(projectBlob, restoredAssets);
       const loadedDocument = {
         ...archivedDocument,
         labelArchetypes: archivedDocument.labelArchetypes ?? [{ id: "default", name: "Default", parentId: null, style: {} }],
@@ -290,14 +338,22 @@ export default function App() {
       setRotationDraft(null);
       setCamera({ x: 0, y: 0, scale: 1 });
       setFitRequest((request) => request + 1);
-      setImageImportStatus(`Loaded ${file.name}`);
+      setImageImportStatus(`Loaded ${fileName}`);
       setFontImportStatus(null);
     } catch (error) {
-      setImageImportStatus(error instanceof Error ? error.message : `Unable to load ${file.name}`);
+      setImageImportStatus(error instanceof Error ? error.message : `Unable to load ${fileName}`);
     } finally {
       setIsLoadingProject(false);
     }
   }
+  loadProjectRef.current = loadProject;
+
+  useEffect(() => {
+    if (hasStartedQueryProjectLoad.current) return;
+    hasStartedQueryProjectLoad.current = true;
+    const projectUrl = new URLSearchParams(window.location.search).get("projectUrl");
+    if (projectUrl) void loadProjectRef.current(projectUrl);
+  }, []);
 
   async function importFont(file: File) {
     if (fontImportingRef.current) return;
