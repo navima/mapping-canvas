@@ -219,6 +219,32 @@ test("edits, selects, and undoes multiline labels", async ({ page }) => {
   await expect(text).toHaveValue("North\n\nHarbor");
 });
 
+test("commits text when switching between consecutive labels", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const text = page.getByRole("textbox", { name: "Label text" });
+  await text.fill("First label");
+  await canvas.click({ position: { x: 400, y: 170 } });
+  await text.fill("Second label");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await text.fill("Second label edited");
+  await canvas.click({ position: { x: 225, y: 175 } });
+  await expect(page.getByRole("button", { name: "First label, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Second label edited, label, Labels" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Second label, label, Labels" })).toBeVisible();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.getByRole("button", { name: "Second label edited, label, Labels" })).toBeVisible();
+  await page.getByRole("button", { name: "Second label edited, label, Labels" }).click();
+  await text.fill("Final label");
+  await canvas.click({ position: { x: 600, y: 300 } });
+  await expect(page.getByRole("button", { name: "Final label, label, Labels" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Second label edited, label, Labels" })).toBeVisible();
+});
+
 test("imports a project font for multiple labels", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Open project settings" }).click();

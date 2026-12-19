@@ -120,6 +120,7 @@ export default function App() {
   }
 
   function createLabel(position: Point) {
+    commitTextDraft();
     const layer = document.layers.find((item) => item.id === defaultLayers.current.label) ?? document.layers[document.layers.length - 1];
     const topZOrder = document.objects
       .filter((object) => object.layerId === layer.id)
@@ -379,6 +380,11 @@ export default function App() {
       });
     }
     setTextDraft(null);
+  }
+
+  function selectObject(objectId: string | null) {
+    if (objectId !== selectedObjectId) commitTextDraft();
+    setSelectedObjectId(objectId);
   }
 
   function updateLabelPosition(labelId: string, property: "x" | "y", rawValue: string) {
@@ -669,7 +675,7 @@ export default function App() {
             draftText={textDraft}
             draftRotation={rotationDraft}
             draftSmoothness={smoothnessDraft}
-            onSelect={setSelectedObjectId}
+            onSelect={selectObject}
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
             onCreatePath={createPath}
@@ -743,7 +749,7 @@ export default function App() {
                             aria-pressed={selectedObjectId === object.id}
                             onClick={() => {
                               setActiveTool("select");
-                              setSelectedObjectId(object.id);
+                              selectObject(object.id);
                             }}
                           >
                             <ObjectTypeIcon type={object.type} />
