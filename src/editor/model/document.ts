@@ -49,6 +49,7 @@ const imageSchema = objectBaseSchema.extend({
 
 const labelSchema = objectBaseSchema.extend({
   type: z.literal("label"),
+  leaderEnd: pointSchema.nullable().optional(),
   archetypeId: z.string().min(1).optional(),
   styleOverrides: labelStyleSchema,
   text: z.string(),

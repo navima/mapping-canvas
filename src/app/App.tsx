@@ -391,6 +391,10 @@ export default function App() {
     });
   }
 
+  function updateLabelLeaderEnd(labelId: string, leaderEnd: Point | null) {
+    execute({ type: "object.update", objectId: labelId, updates: { leaderEnd } });
+  }
+
   function updateLabelAlignment(labelId: string, alignment: LabelAlignment) {
     updateLabelStyle(labelId, "alignment", alignment);
   }
@@ -660,6 +664,7 @@ export default function App() {
             onCreateArea={createRegion}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
             onUpdateObjectPoints={(objectId, points) => execute({ type: "object.update", objectId, updates: { points } })}
+            onUpdateLabelLeaderEnd={updateLabelLeaderEnd}
             onCameraChange={setCamera}
             onDropFiles={(files, position) => {
               const projectFile = files.find((file) => /\.maproj$/i.test(file.name));
@@ -759,6 +764,11 @@ export default function App() {
                   <label className="property-field"><span>X</span><input key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" type="number" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                   <label className="property-field"><span>Y</span><input key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" type="number" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
                 </div>
+                <label className="lock-property"><input aria-label="Label leader line" type="checkbox" checked={Boolean(selectedLabel.leaderEnd)} onChange={(event) => updateLabelLeaderEnd(selectedLabel.id, event.currentTarget.checked ? { x: selectedLabel.position.x + 80, y: selectedLabel.position.y + 50 } : null)} /><span>Leader line</span></label>
+                {selectedLabel.leaderEnd && <div className="property-row">
+                  <label className="property-field"><span>Endpoint X</span><input aria-label="Leader endpoint X" type="number" step="1" value={selectedLabel.leaderEnd.x} onChange={(event) => { const x = Number(event.currentTarget.value); if (Number.isFinite(x)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, x }); }} /></label>
+                  <label className="property-field"><span>Endpoint Y</span><input aria-label="Leader endpoint Y" type="number" step="1" value={selectedLabel.leaderEnd.y} onChange={(event) => { const y = Number(event.currentTarget.value); if (Number.isFinite(y)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, y }); }} /></label>
+                </div>}
                 <label className="property-field rotation-property"><span>Rotation <output>{rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation}°</output></span><input aria-label="Rotation" type="range" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} /></label>
                 <label className="property-field"><span>Text</span><textarea ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} /></label>
                 <label className="property-field"><span>Font</span><div className="property-control"><select aria-label="Font" value={selectedLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select><button className="style-reset" type="button" title="Reset font override" aria-label="Reset font override" disabled={selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontFamily") : false} onClick={() => resetLabelStyle(selectedLabel.id, "fontFamily")}><RotateCcw size={13} /></button></div></label>

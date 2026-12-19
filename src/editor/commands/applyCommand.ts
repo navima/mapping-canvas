@@ -6,6 +6,7 @@ export type CanvasObjectUpdates = {
   rotation?: number;
   zOrder?: number;
   locked?: boolean;
+  leaderEnd?: Point | null;
   archetypeId?: string;
   text?: string;
   fontSize?: number;

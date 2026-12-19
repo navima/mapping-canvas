@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getLabelAnchorOffset, getLabelBackgroundHeight, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelTextCenterOffset, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
 
 const measureByCharacter = (text: string) => text.length * 10;
 
@@ -27,6 +27,17 @@ describe("label text anchoring", () => {
     expect(getLabelAnchorOffset("left", 120)).toBe(0);
     expect(getLabelAnchorOffset("center", 120)).toBe(60);
     expect(getLabelAnchorOffset("right", 120)).toBe(120);
+  });
+
+  it("starts leader lines at the center of the rotated label box", () => {
+    expect(getLabelCenterPosition({ x: 100, y: 40 }, 0, 60, 20, 0)).toEqual({ x: 160, y: 50 });
+    const center = getLabelCenterPosition({ x: 100, y: 40 }, 90, 50, 20, 100);
+    expect(center.x).toBeCloseTo(190);
+    expect(center.y).toBeCloseTo(-10);
+  });
+
+  it.each([["left", 15], ["center", 25], ["right", 35]] as const)("centers on visible text for %s justification", (alignment, expected) => {
+    expect(getLabelTextCenterOffset("abc", 12, alignment, "DM Sans", measureByCharacter)).toBe(expected);
   });
 
   it("keeps the right edge fixed when right-justified text changes", () => {

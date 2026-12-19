@@ -765,6 +765,47 @@ test("right justification keeps the right edge anchored while editing longer tex
   await expect(page.getByRole("button", { name: "Right justification" })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("adds an optional leader line to a label", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+
+  const scene = canvas.locator("canvas").first();
+  const original = await scene.screenshot();
+  const leaderLine = page.getByRole("checkbox", { name: "Label leader line" });
+  await leaderLine.check();
+  const endpointX = page.getByRole("spinbutton", { name: "Leader endpoint X" });
+  const endpointY = page.getByRole("spinbutton", { name: "Leader endpoint Y" });
+  await expect(endpointX).toBeVisible();
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+
+  await endpointX.fill("475");
+  await endpointY.fill("250");
+  await expect(endpointX).toHaveValue("475");
+  await expect(endpointY).toHaveValue("250");
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  const handle = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ getAbsolutePosition: () => { x: number; y: number } }> }> } }).Konva;
+    return konva.stages[0].find("Circle")[0].getAbsolutePosition();
+  });
+  const scale = await canvasScale(page);
+  await page.mouse.move(bounds!.x + handle.x, bounds!.y + handle.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + handle.x + 30, bounds!.y + handle.y + 20);
+  await page.mouse.up();
+  expect(Number(await endpointX.inputValue())).toBeCloseTo(475 + 30 / scale, 2);
+  expect(Number(await endpointY.inputValue())).toBeCloseTo(250 + 20 / scale, 2);
+
+  const withLeaderLine = await scene.screenshot();
+  await leaderLine.uncheck();
+  await expect(endpointX).toHaveCount(0);
+  await expect.poll(async () => Buffer.compare(withLeaderLine, await scene.screenshot())).not.toBe(0);
+});
+
 test("right-justified labels rotate around their right edge", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

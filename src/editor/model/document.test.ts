@@ -29,6 +29,18 @@ describe("project document foundation", () => {
     expect(result.assets).toEqual([asset]);
     expect(result.objects[0]).toMatchObject({ background: { type: "asset", assetId: asset.id } });
   });
+  it("round-trips an optional label leader endpoint", () => {
+    const project = createProject();
+    const label = {
+      id: "label-leader", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 10, y: 20 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const,
+      leaderEnd: { x: 130, y: -45 },
+    };
+
+    expect(parseProjectDocument({ ...project, objects: [label] }).objects[0]).toMatchObject({ leaderEnd: label.leaderEnd });
+    expect(() => parseProjectDocument({ ...project, objects: [{ ...label, leaderEnd: { x: Infinity, y: 0 } }] })).toThrow();
+  });
   it("rejects labels referencing unavailable fonts and duplicate font ids", () => {
     const project = createProject();
     const label = {

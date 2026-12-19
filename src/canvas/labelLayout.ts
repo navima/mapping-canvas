@@ -42,6 +42,31 @@ export function getLabelAnchorOffset(alignment: LabelAlignment, textBoxWidth: nu
   return 0;
 }
 
+export function getLabelTextCenterOffset(
+  text: string,
+  fontSize: number,
+  alignment: LabelAlignment,
+  fontFamily: LabelFont = "DM Sans",
+  measure: TextWidthMeasure = measureTextWidth,
+): number {
+  const lineWidths = text.split("\n").map((line) => measure(line, fontSize, fontFamily));
+  const widestLine = Math.max(0, ...lineWidths);
+  const textBoxWidth = Math.max(fontSize, widestLine) + 20;
+  if (alignment === "left") return widestLine / 2;
+  if (alignment === "center") return textBoxWidth / 2;
+  return textBoxWidth - widestLine / 2;
+}
+
+export function getLabelCenterPosition(position: Point, rotation: number, centerX: number, height: number, anchorOffset: number): Point {
+  const radians = (rotation * Math.PI) / 180;
+  const localX = centerX - anchorOffset;
+  const localY = height / 2;
+  return {
+    x: position.x + anchorOffset + localX * Math.cos(radians) - localY * Math.sin(radians),
+    y: position.y + localX * Math.sin(radians) + localY * Math.cos(radians),
+  };
+}
+
 export function getPositionPreservingLabelAnchor(
   label: LabelLayoutInput,
   nextText: string,

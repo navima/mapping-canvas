@@ -5,7 +5,7 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCollider, getPositionPreservingLabelAnchor } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
 
@@ -42,6 +42,7 @@ type PointerInteraction = {
   start: Point;
   objectId: string | null;
   vertexIndex: number | null;
+  leaderEndpoint: boolean;
   origin: Point | null;
   cameraOrigin: CameraTransform | null;
   moved: boolean;
@@ -121,6 +122,7 @@ type CanvasViewportProps = {
   onCreateArea: (points: Point[]) => void;
   onMoveObject: (objectId: string, position: Point) => void;
   onUpdateObjectPoints: (objectId: string, points: Point[]) => void;
+  onUpdateLabelLeaderEnd: (objectId: string, point: Point) => void;
   onCameraChange: (camera: CameraTransform) => void;
   onDropFiles?: (files: File[], position: Point) => void;
 };
@@ -140,6 +142,7 @@ export default function CanvasViewport({
   onCreateArea,
   onMoveObject,
   onUpdateObjectPoints,
+  onUpdateLabelLeaderEnd,
   onCameraChange,
   onDropFiles,
 }: CanvasViewportProps) {
@@ -152,6 +155,7 @@ export default function CanvasViewport({
   const [draftGeometry, setDraftGeometry] = useState<{ kind: "road" | "river" | "region"; points: Point[]; cursor: Point } | null>(null);
   const draftGeometryRef = useRef<typeof draftGeometry>(null);
   const [vertexPreview, setVertexPreview] = useState<{ objectId: string; index: number; point: Point } | null>(null);
+  const [leaderPreview, setLeaderPreview] = useState<{ objectId: string; point: Point } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
@@ -303,6 +307,15 @@ export default function CanvasViewport({
     return null;
   }
 
+  function findLabelLeaderHandle(position: Point) {
+    if (activeTool !== "select" || !selectedObjectId) return null;
+    const label = document.objects.find((object) => object.id === selectedObjectId);
+    if (label?.type !== "label" || label.locked || !label.leaderEnd
+      || !document.layers.find((layer) => layer.id === label.layerId)?.visible) return null;
+    const endpoint = leaderPreview?.objectId === label.id ? leaderPreview.point : label.leaderEnd;
+    return Math.hypot(position.x - endpoint.x, position.y - endpoint.y) <= 10 / camera.scale ? label : null;
+  }
+
   function updateDraftGeometry(kind: "road" | "river" | "region", point: Point, addPoint: boolean) {
     const current = draftGeometryRef.current;
     const deduplicate = (points: Point[]) => points.filter((candidate, index) => index === 0
@@ -362,6 +375,7 @@ export default function CanvasViewport({
       ? measurement.points
       : [];
     const measurementStart = existingPoints[existingPoints.length - 1] ?? projectPosition;
+    const hitLeaderHandle = interactionTool === "select" ? findLabelLeaderHandle(projectPosition) : null;
     const hitObject = findObjectAtPoint(projectPosition);
     const hitVertex = findVertexAtPoint(projectPosition);
     logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitObject?.id ?? null, (event.target as HTMLElement).tagName);
@@ -372,11 +386,12 @@ export default function CanvasViewport({
       pointerId: event.pointerId,
       tool: interactionTool,
       start: screenPosition,
-      objectId: interactionTool === "select" ? hitVertex?.object.id ?? hitObject?.id ?? null : null,
+      objectId: interactionTool === "select" ? hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null : null,
       vertexIndex: interactionTool === "select" ? hitVertex?.index ?? null : null,
-      origin: interactionTool === "select"
+      leaderEndpoint: Boolean(hitLeaderHandle),
+      origin: hitLeaderHandle?.leaderEnd ?? (interactionTool === "select"
         ? hitObject && !hitObject.locked ? hitObject.position : null
-        : measurementMode ? measurementStart : projectPosition,
+        : measurementMode ? measurementStart : projectPosition),
       cameraOrigin: camera,
       moved: false,
       measurementMode,
@@ -391,7 +406,7 @@ export default function CanvasViewport({
         active: true,
       });
     }
-    if (interactionTool === "select") onSelect(hitVertex?.object.id ?? hitObject?.id ?? null);
+    if (interactionTool === "select") onSelect(hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -443,6 +458,8 @@ export default function CanvasViewport({
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
       });
+    } else if (interaction.tool === "select" && interaction.objectId && interaction.leaderEndpoint) {
+      setLeaderPreview({ objectId: interaction.objectId, point: toProjectPosition(position) });
     } else if (interaction.tool === "select" && interaction.objectId && interaction.vertexIndex !== null) {
       const object = document.objects.find((item) => item.id === interaction.objectId);
       if (object && (object.type === "path" || object.type === "area")) {
@@ -487,6 +504,14 @@ export default function CanvasViewport({
     const position = getCanvasPosition(event);
     logPointerHitDetection("pointerup:commit", interaction.tool, toProjectPosition(position), interaction.objectId, (event.target as HTMLElement).tagName);
     interactionRef.current = null;
+
+    if (interaction.tool === "select" && interaction.objectId && interaction.leaderEndpoint && interaction.moved) {
+      onUpdateLabelLeaderEnd(interaction.objectId, toProjectPosition(position));
+      setLeaderPreview(null);
+      setIsPanning(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
 
     if (interaction.measurementMode && interaction.origin) {
       const end = toProjectPosition(position);
@@ -550,6 +575,7 @@ export default function CanvasViewport({
 
     setDragPreview(null);
     setVertexPreview(null);
+    setLeaderPreview(null);
     setIsPanning(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
@@ -560,6 +586,7 @@ export default function CanvasViewport({
       pinchRef.current = null;
       interactionRef.current = null;
       setDragPreview(null);
+      setLeaderPreview(null);
       setIsPanning(false);
       return;
     }
@@ -569,6 +596,7 @@ export default function CanvasViewport({
     if (interaction?.measurementMode) setMeasurement(null);
     if (interaction?.tool === "pan" && interaction.cameraOrigin) onCameraChange(interaction.cameraOrigin);
     setDragPreview(null);
+    setLeaderPreview(null);
     setIsPanning(false);
   }
 
@@ -699,10 +727,19 @@ export default function CanvasViewport({
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
               const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
               const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
+              const leaderEnd = leaderPreview?.objectId === object.id ? leaderPreview.point : object.leaderEnd;
+              const labelCenter = getLabelCenterPosition(
+                position,
+                rotation,
+                getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily),
+                getLabelBackgroundHeight(text, style.fontSize) - 10,
+                anchorOffset,
+              );
 
               return (
-                <Group
-                  key={object.id}
+                <Group key={object.id}>
+                  {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
+                  <Group
                   id={`label-${object.id}`}
                   x={position.x + anchorOffset}
                   y={position.y}
@@ -772,6 +809,8 @@ export default function CanvasViewport({
                       listening={false}
                     />
                   )}
+                  </Group>
+                  {selected && leaderEnd && <Circle x={leaderEnd.x} y={leaderEnd.y} radius={5 / camera.scale} fill="#c3e276" stroke="#18211d" strokeWidth={1.5 / camera.scale} listening={false} />}
                 </Group>
               );
               })}
