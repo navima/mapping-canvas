@@ -10,7 +10,7 @@ describe("project document foundation", () => {
     const path = { ...base, id: "path", type: "path", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], stroke: "#000000", strokeWidth: 2 };
     const area = { ...base, id: "area", type: "area", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000" };
     const legacy = parseProjectDocument({ ...project, objects: [path, area] });
-    expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0 }]);
+    expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0, opacity: 1, borderOpacity: 1 }]);
     const updated = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness: 0.75 } });
     expect(updated.objects).toMatchObject([{ smoothness: 0.75 }, { smoothness: 0 }]);
     for (const smoothness of [-0.1, 1.1, Infinity]) {

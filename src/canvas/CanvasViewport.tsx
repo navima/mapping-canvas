@@ -782,7 +782,8 @@ export default function CanvasViewport({
                   <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} opacity={object.opacity} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
+                        <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
                         {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                       </>
                     ) : (

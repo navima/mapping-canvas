@@ -16,6 +16,7 @@ export type CanvasObjectUpdates = {
   alignment?: LabelAlignment;
   background?: LabelBackground | null;
   opacity?: number;
+  borderOpacity?: number;
   width?: number;
   height?: number;
   points?: Point[];

@@ -11,7 +11,7 @@ describe("project archive", () => {
     const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
     const document = { ...project, objects: [
       { ...base, id: "path", type: "path" as const, kind: "road" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], smoothness: 0.25, stroke: "#000000", strokeWidth: 2 },
-      { ...base, id: "area", type: "area" as const, kind: "region" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], smoothness: 0.8, fill: "#ffffff", outline: "#000000" },
+      { ...base, id: "area", type: "area" as const, kind: "region" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], smoothness: 0.8, fill: "#ffffff", outline: "#000000", opacity: 0.65, borderOpacity: 0.8 },
     ] };
     await expect(readProjectArchive(await writeProjectArchive(document))).resolves.toEqual(document);
   });

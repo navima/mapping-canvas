@@ -228,6 +228,8 @@ export default function App() {
       smoothness: 0.5,
       fill: document.styles.area.fill,
       outline: document.styles.area.outline,
+      opacity: document.styles.area.opacity,
+      borderOpacity: document.styles.area.borderOpacity,
     };
     execute({ type: "object.add", object: area });
     setSelectedObjectId(area.id);
@@ -984,6 +986,8 @@ export default function App() {
                 </div>
                 <ColorInput label="Fill" aria-label="Region fill" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} />
                 <ColorInput label="Outline" aria-label="Region outline" value={selectedArea.outline} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { outline: event.currentTarget.value } })} />
+                <SliderInput label="Fill opacity (%)" aria-label="Region fill opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedArea.opacity} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { opacity: Number(event.currentTarget.value) } })} />
+                <SliderInput label="Border opacity (%)" aria-label="Region border opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedArea.borderOpacity} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { borderOpacity: Number(event.currentTarget.value) } })} />
                 <SliderInput label="Smoothness (%)" aria-label="Region smoothness" min="0" max="1" step="0.01" displayScale={100} value={smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness} onChange={(event) => setSmoothnessDraft({ objectId: selectedArea.id, smoothness: Number(event.currentTarget.value) })} onPointerUp={commitSmoothnessDraft} onKeyUp={commitSmoothnessDraft} onBlur={commitSmoothnessDraft} />
                 <NumericInput label="Rotation" aria-label="Region rotation" step="1" value={selectedArea.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { rotation: Number(event.currentTarget.value) } })} />
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedArea.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete region</button>

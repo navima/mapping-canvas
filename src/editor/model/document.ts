@@ -74,6 +74,8 @@ const areaSchema = objectBaseSchema.extend({
   smoothness: z.number().min(0).max(1).finite().default(0),
   fill: z.string(),
   outline: z.string(),
+  opacity: z.number().min(0).max(1).finite().default(1),
+  borderOpacity: z.number().min(0).max(1).finite().default(1),
 });
 
 const pathSchema = objectBaseSchema.extend({
@@ -129,7 +131,7 @@ const projectDocumentSchema = z.object({
   canvas: z.object({ background: z.string().regex(/^#[0-9a-f]{6}$/i).default("#e9eaec") }).default({ background: "#e9eaec" }),
   styles: z.object({
     label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), letterSpacing: z.number().finite().optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional(), glowEnabled: z.boolean().optional(), glowColor: z.string().optional(), glowSize: z.number().min(0).finite().optional(), glowStrength: z.number().min(0).max(5).finite().optional(), glowBlur: z.number().min(0).finite().optional() }),
-    area: z.object({ fill: z.string(), outline: z.string() }),
+    area: z.object({ fill: z.string(), outline: z.string(), opacity: z.number().min(0).max(1).finite().default(1), borderOpacity: z.number().min(0).max(1).finite().default(1) }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
   }),
