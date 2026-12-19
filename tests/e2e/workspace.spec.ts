@@ -397,6 +397,37 @@ test("imports a dropped project font", async ({ page }) => {
   await expect(font.locator("option:checked")).toHaveText("Dropped Map");
 });
 
+test("edits shared property widgets and resets inherited values", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  const scale = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
+  await scale.fill("2");
+  await scale.press("Enter");
+  await expect(page.getByText("1 unit = 2.00 m")).toBeVisible();
+  await page.getByRole("button", { name: "Close project settings" }).first().click();
+
+  await page.getByRole("button", { name: "Open label archetypes" }).click();
+  await page.getByRole("spinbutton", { name: "Default label font size" }).fill("20");
+  await page.getByRole("button", { name: "Add label archetype" }).click();
+  const archetypeSize = page.getByRole("spinbutton", { name: "Archetype 1 font size" });
+  const resetArchetypeSize = page.getByRole("button", { name: "Reset Archetype 1 font size" });
+  await expect(resetArchetypeSize).toBeDisabled();
+  await archetypeSize.fill("28");
+  await expect(resetArchetypeSize).toBeEnabled();
+
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
+  await page.getByRole("combobox", { name: "Label archetype" }).selectOption({ label: "Archetype 1" });
+  const labelSize = page.getByRole("spinbutton", { name: "Font size", exact: true });
+  await expect(labelSize).toHaveValue("28");
+  await labelSize.fill("36");
+  await labelSize.press("Enter");
+  await page.getByRole("button", { name: "Reset font size override" }).click();
+  await expect(labelSize).toHaveValue("28");
+  await resetArchetypeSize.click();
+  await expect(labelSize).toHaveValue("20");
+});
+
 test("inherits label archetypes, resets overrides, and saves project settings", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
@@ -949,6 +980,65 @@ test("changes label font with undo and redo", async ({ page }) => {
   await expect(font).toHaveValue("DM Mono");
 });
 
+test("drags numeric properties as one undoable edit", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
+
+  const dragInput = async (input: ReturnType<Page["getByRole"]>, distance: number, preview?: string) => {
+    await input.scrollIntoViewIfNeeded();
+    const bounds = await input.boundingBox();
+    expect(bounds).not.toBeNull();
+    const startX = bounds!.x + 12;
+    const startY = bounds!.y + bounds!.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + distance, startY, { steps: 5 });
+    if (preview !== undefined) await expect(input).toHaveValue(preview);
+    await page.mouse.up();
+  };
+
+  const position = page.getByRole("spinbutton", { name: "Position X" });
+  await expect(position).toHaveValue("220");
+  await dragInput(position, 40, "230");
+  await expect(position).toHaveValue("230");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(position).toHaveValue("220");
+  await position.scrollIntoViewIfNeeded();
+  await position.evaluate((input) => input.addEventListener("pointerdown", (event) => { input.dataset.pointerId = String(event.pointerId); }, { once: true }));
+  const positionBounds = await position.boundingBox();
+  expect(positionBounds).not.toBeNull();
+  await page.mouse.move(positionBounds!.x + 12, positionBounds!.y + positionBounds!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(positionBounds!.x + 52, positionBounds!.y + positionBounds!.height / 2);
+  await expect(position).toHaveValue("230");
+  const pointerId = Number(await position.getAttribute("data-pointer-id"));
+  await position.dispatchEvent("pointercancel", { pointerId });
+  await page.mouse.up();
+  await expect(position).toHaveValue("220");
+
+  const spacing = page.getByRole("spinbutton", { name: "Label letter spacing" });
+  await expect(spacing).toHaveValue("0");
+  await dragInput(spacing, 40, "5");
+  await expect(spacing).toHaveValue("5");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(spacing).toHaveValue("0");
+
+  await page.getByRole("checkbox", { name: "Label glow" }).check();
+  const glowSize = page.getByRole("spinbutton", { name: "Label glow size" });
+  await dragInput(glowSize, -80);
+  await expect(glowSize).toHaveValue("0");
+  await glowSize.fill("3");
+  await expect(glowSize).toHaveValue("3");
+
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  const scale = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
+  await dragInput(scale, 40, "10");
+  await expect(page.getByText("1 unit = 10.0 m")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(scale).toHaveValue("");
+});
+
 test("label justification options update selection and canvas rendering", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -958,9 +1048,16 @@ test("label justification options update selection and canvas rendering", async 
   const left = page.getByRole("button", { name: "Left justification" });
   const center = page.getByRole("button", { name: "Center justification" });
   const right = page.getByRole("button", { name: "Right justification" });
+  const reset = page.getByRole("button", { name: "Reset justification override" });
   const sceneCanvas = page.locator("[data-canvas-host] canvas").first();
 
   await expect(justification).toBeVisible();
+  const rightBounds = await right.boundingBox();
+  const resetBounds = await reset.boundingBox();
+  expect(rightBounds).not.toBeNull();
+  expect(resetBounds).not.toBeNull();
+  expect(resetBounds!.y).toBeCloseTo(rightBounds!.y);
+  expect(resetBounds!.x).toBeGreaterThanOrEqual(rightBounds!.x + rightBounds!.width);
   await expect(left).toHaveAttribute("aria-pressed", "true");
   const leftImage = await sceneCanvas.screenshot();
   await center.click();

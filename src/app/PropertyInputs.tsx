@@ -1,0 +1,100 @@
+import { useRef, type ComponentProps, type ReactNode } from "react";
+import { RotateCcw } from "lucide-react";
+
+type ResetAction = { label: string; title?: string; disabled?: boolean; onReset: () => void };
+type FieldProps = { label: ReactNode; className?: string; reset?: ResetAction };
+
+function ResetButton({ reset }: { reset: ResetAction }) {
+  return <button className="style-reset" type="button" title={reset.title ?? reset.label} aria-label={reset.label} disabled={reset.disabled} onClick={reset.onReset}><RotateCcw size={13} /></button>;
+}
+
+function Field({ label, className, reset, inline, children }: FieldProps & { inline?: boolean; children: ReactNode }) {
+  if (inline) return <label className={className}>{children}<span>{label}</span>{reset && <ResetButton reset={reset} />}</label>;
+  return <label className={["property-field", className].filter(Boolean).join(" ")}><span>{label}</span>{reset ? <div className="property-control">{children}<ResetButton reset={reset} /></div> : children}</label>;
+}
+
+type InputProps = FieldProps & Omit<ComponentProps<"input">, "type">;
+
+export function TextInput({ label, className, reset, ...props }: InputProps) {
+  return <Field label={label} className={className} reset={reset}><input type="text" {...props} /></Field>;
+}
+
+export function NumericInput({ label, className, reset, inline, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture, onBlur, ...props }: InputProps & { inline?: boolean }) {
+  const drag = useRef<{ pointerId: number; startX: number; startValue: number; originalValue: string; moved: boolean } | null>(null);
+  const setNativeValue = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  };
+
+  return <Field label={label} className={className} reset={reset} inline={inline}><input type="number" {...props} onBlur={onBlur} onPointerDown={(event) => {
+    onPointerDown?.(event);
+    if (event.defaultPrevented || event.button !== 0 || !event.isPrimary || event.currentTarget.disabled || event.currentTarget.readOnly) return;
+    const input = event.currentTarget;
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, startValue: Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : 0, originalValue: input.value, moved: false };
+    input.setPointerCapture(event.pointerId);
+  }} onPointerMove={(event) => {
+    onPointerMove?.(event);
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const steps = Math.trunc((event.clientX - current.startX) / 4);
+    if (!current.moved && steps === 0) return;
+    current.moved = true;
+    event.preventDefault();
+    const input = event.currentTarget;
+    const step = Number(input.step);
+    const minimum = input.min === "" ? -Infinity : Number(input.min);
+    const maximum = input.max === "" ? Infinity : Number(input.max);
+    const next = Math.min(maximum, Math.max(minimum, current.startValue + steps * (Number.isFinite(step) && step > 0 ? step : 1)));
+    if (Number.isFinite(next)) setNativeValue(input, String(Number(next.toPrecision(15))));
+  }} onPointerUp={(event) => {
+    onPointerUp?.(event);
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    const input = event.currentTarget;
+    if (input.hasPointerCapture(event.pointerId)) input.releasePointerCapture(event.pointerId);
+    if (current.moved && input.value !== current.originalValue) {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (onBlur) input.blur();
+    }
+  }} onPointerCancel={(event) => {
+    onPointerCancel?.(event);
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setNativeValue(event.currentTarget, current.originalValue);
+  }} onLostPointerCapture={(event) => {
+    onLostPointerCapture?.(event);
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setNativeValue(event.currentTarget, current.originalValue);
+  }} /></Field>;
+}
+
+export function SliderInput({ label, className, reset, ...props }: InputProps) {
+  return <Field label={label} className={className} reset={reset}><input type="range" {...props} /></Field>;
+}
+
+export function ColorInput({ label, className, reset, ...props }: InputProps) {
+  return <Field label={label} className={className} reset={reset}><input type="color" {...props} /></Field>;
+}
+
+export function MultilineInput({ label, className, reset, ...props }: FieldProps & ComponentProps<"textarea">) {
+  return <Field label={label} className={className} reset={reset}><textarea {...props} /></Field>;
+}
+
+export function DropdownInput({ label, className, reset, children, ...props }: FieldProps & ComponentProps<"select">) {
+  return <Field label={label} className={className} reset={reset}><select {...props}>{children}</select></Field>;
+}
+
+export function CheckboxInput({ label, reset, ...props }: FieldProps & Omit<ComponentProps<"input">, "type">) {
+  return <label className="lock-property"><input type="checkbox" {...props} /><span>{label}</span>{reset && <ResetButton reset={reset} />}</label>;
+}
+
+export function ChooserInput<Value extends string>({ label, reset, value, options, onChange, ...props }: FieldProps & Omit<ComponentProps<"div">, "onChange"> & {
+  value: Value;
+  options: { value: Value; label: string; icon: ReactNode }[];
+  onChange: (value: Value) => void;
+}) {
+  return <div className="property-field"><span>{label}</span><div {...props}>{options.map((option) => <button key={option.value} className={value === option.value ? "is-active" : ""} type="button" title={option.label} aria-label={option.label} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.icon}</button>)}{reset && <ResetButton reset={reset} />}</div></div>;
+}
