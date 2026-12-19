@@ -5,6 +5,29 @@ export type CameraTransform = Point & { scale: number };
 export const minimumCameraScale = 0.1;
 export const maximumCameraScale = 5;
 
+export type DistanceScale = {
+  meters: number;
+  width: number;
+};
+
+export function getDistanceScale(cameraScale: number, metersPerCanvasUnit: number | null, targetWidth = 100): DistanceScale | null {
+  if (!metersPerCanvasUnit || !Number.isFinite(metersPerCanvasUnit) || metersPerCanvasUnit <= 0) return null;
+  const rawCanvasUnits = targetWidth / cameraScale;
+  const rawMeters = rawCanvasUnits * metersPerCanvasUnit;
+  const exponent = Math.floor(Math.log10(rawMeters));
+  const fraction = rawMeters / (10 ** exponent);
+  const niceFraction = fraction < 2 ? 1 : fraction < 5 ? 2 : fraction < 10 ? 5 : 10;
+  const meters = niceFraction * (10 ** exponent);
+  return { meters, width: meters / metersPerCanvasUnit * cameraScale };
+}
+
+export function formatDistanceScale(meters: number): string {
+  if (meters >= 1000) return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km`;
+  if (meters >= 1) return `${meters.toLocaleString(undefined, { maximumFractionDigits: 2 })} m`;
+  if (meters >= 0.01) return `${(meters * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })} cm`;
+  return `${(meters * 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} mm`;
+}
+
 export function screenToProject(position: Point, camera: CameraTransform): Point {
   return {
     x: (position.x - camera.x) / camera.scale,

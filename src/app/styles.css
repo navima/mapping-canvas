@@ -63,6 +63,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .canvas-welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 11px; color: #93a096; font-size: 13px; pointer-events: none; }
 .welcome-mark { display: grid; place-items: center; width: 39px; height: 39px; border: 1px solid #d9e0d6; border-radius: 50%; color: #8b9b8c; font-size: 23px; font-weight: 300; }
 .canvas-coordinate { position: absolute; right: 15px; bottom: 14px; color: #a1aaa1; font: 10px var(--mono); }
+.canvas-distance-scale { position: absolute; top: 14px; right: 15px; z-index: 3; display: flex; align-items: flex-end; flex-direction: column; gap: 5px; color: #d3ddd5; font: 10px var(--mono); text-shadow: 0 1px 2px rgb(24 33 29 / 80%); pointer-events: none; }
+.distance-scale-bar { height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; border-left: 1px solid currentColor; }
 .statusbar { position: absolute; bottom: 0; left: 0; width: fit-content; height: 29px; display: flex; align-items: center; justify-content: flex-start; padding: 0 13px; border-top: 1px solid #3b3b3b; border-right: 1px solid #3b3b3b; color: #a1aaa1; background: var(--canvas); font: 10px var(--mono); }
 .statusbar > span:first-child { display: flex; align-items: center; gap: 7px; }
 .status-led { width: 6px; height: 6px; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint } from "./camera";
+import { formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint } from "./camera";
 
 describe("canvas camera math", () => {
   it("keeps the cursor's project point fixed during wheel zoom", () => {
@@ -22,5 +22,26 @@ describe("canvas camera math", () => {
   it("clamps zoom to the supported camera range", () => {
     expect(zoomCameraAtPoint({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, 99).scale).toBe(5);
     expect(zoomCameraAtPoint({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, 0.001).scale).toBe(0.1);
+  });
+
+  it("creates a readable distance scale and formats metric units", () => {
+    const scale = getDistanceScale(1, 1);
+
+    expect(scale).toEqual({ meters: 100, width: 100 });
+    expect(formatDistanceScale(100)).toBe("100 m");
+    expect(formatDistanceScale(1500)).toBe("1.5 km");
+  });
+
+  it("applies meters-per-canvas-unit in the correct direction", () => {
+    expect(getDistanceScale(1, 0.01)).toEqual({ meters: 1, width: 100 });
+    expect(getDistanceScale(2, 0.01)).toEqual({ meters: 0.5, width: 100 });
+  });
+
+  it("does not exceed the target bar length when rounding", () => {
+    expect(getDistanceScale(1, 3)).toEqual({ meters: 200, width: 200 / 3 });
+  });
+
+  it("returns no distance scale without calibration", () => {
+    expect(getDistanceScale(1, null)).toBeNull();
   });
 });

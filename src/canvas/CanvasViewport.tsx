@@ -3,7 +3,7 @@ import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import { resolveLabelStyle, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
 
@@ -603,6 +603,8 @@ export default function CanvasViewport({
   const measurementSegments = measurement ? getMeasurementSegments(measurement) : [];
   const measurementTotal = formatDistance(measurementSegments.reduce((total, segment) => total + getSegmentDistance(segment), 0));
   const measurementEnd = measurementSegments[measurementSegments.length - 1]?.end ?? measurement?.cursor;
+  const metersPerCanvasUnit = document.scale ? document.scale.meters / document.scale.canvasDistance : null;
+  const distanceScale = getDistanceScale(camera.scale, metersPerCanvasUnit);
 
   return (
     <div
@@ -903,6 +905,16 @@ export default function CanvasViewport({
       {isFileDragOver && (
         <div className="file-drop-overlay" aria-hidden="true">Drop project, image, or font</div>
       )}
+      <div className="canvas-distance-scale" aria-label={distanceScale ? `Distance scale: ${formatDistanceScale(distanceScale.meters)}` : "Distance scale not set"}>
+        {distanceScale ? (
+          <>
+            <span>{formatDistanceScale(distanceScale.meters)}</span>
+            <div className="distance-scale-bar" style={{ width: distanceScale.width }} aria-hidden="true" />
+          </>
+        ) : (
+          <span>Scale not set</span>
+        )}
+      </div>
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">
           <span className="welcome-mark">+</span>
