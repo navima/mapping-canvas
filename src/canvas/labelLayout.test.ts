@@ -15,6 +15,11 @@ describe("label text anchoring", () => {
     expect(getLabelTextBoxWidth("\n", 12, measureByCharacter)).toBe(32);
   });
 
+  it("includes letter spacing in text width", () => {
+    const measure = (text: string, _fontSize: number, _fontFamily: string, letterSpacing = 0) => text.length * 10 + Math.max(0, text.length - 1) * letterSpacing;
+    expect(getLabelTextBoxWidth("AB", 12, measure, "DM Sans", 2)).toBe(42);
+  });
+
   it("preserves the right edge when the longest line changes", () => {
     const label = { text: "Hi\nTown", fontSize: 12, alignment: "right" as const, rotation: 0, position: { x: 100, y: 40 } };
     const nextText = "Hi\nA longer town";

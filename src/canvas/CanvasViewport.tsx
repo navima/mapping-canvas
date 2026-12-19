@@ -251,7 +251,7 @@ export default function CanvasViewport({
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
           const style = resolveLabelStyle(document, object);
-          const collider = getLabelCollider(text, style.fontSize, style.fontFamily);
+          const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
           const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
           const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
           const angle = (-rotation * Math.PI) / 180;
@@ -745,7 +745,7 @@ export default function CanvasViewport({
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
               const style = resolveLabelStyle(document, object);
-              const collider = getLabelCollider(text, style.fontSize, style.fontFamily);
+              const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
               const selected = selectedObjectId === object.id;
               const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
@@ -755,7 +755,7 @@ export default function CanvasViewport({
               const labelCenter = getLabelCenterPosition(
                 position,
                 rotation,
-                getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily),
+                getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily, undefined, style.letterSpacing),
                 getLabelBackgroundHeight(text, style.fontSize) - 10,
                 anchorOffset,
               );
@@ -807,9 +807,10 @@ export default function CanvasViewport({
                       <Text
                         key={`glow-${index}`}
                         text={text}
-                        width={collider.width - 20}
                         fontSize={style.fontSize}
                         fontFamily={style.fontFamily}
+                        letterSpacing={style.letterSpacing}
+                        wrap="none"
                         align={style.alignment}
                         fill={style.color}
                         shadowEnabled
@@ -825,9 +826,10 @@ export default function CanvasViewport({
                   {glowLayerCount === 0 && (
                     <Text
                       text={text}
-                      width={collider.width - 20}
                       fontSize={style.fontSize}
                       fontFamily={style.fontFamily}
+                      letterSpacing={style.letterSpacing}
+                      wrap="none"
                       align={style.alignment}
                       fill={style.color}
                       listening={false}

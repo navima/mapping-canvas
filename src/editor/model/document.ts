@@ -13,6 +13,7 @@ const styleOverridesSchema = z.record(z.string(), z.unknown());
 const labelStyleSchema = z.object({
   fontSize: z.number().positive().finite().optional(),
   fontFamily: labelFontSchema.optional(),
+  letterSpacing: z.number().finite().optional(),
   color: z.string().optional(),
   alignment: z.enum(["left", "center", "right"]).optional(),
   background: labelBackgroundSchema.nullable().optional(),
@@ -55,6 +56,7 @@ const labelSchema = objectBaseSchema.extend({
   text: z.string(),
   fontSize: z.number().positive().finite(),
   fontFamily: labelFontSchema.optional(),
+  letterSpacing: z.number().finite().optional(),
   color: z.string(),
   alignment: labelAlignmentSchema,
   background: labelBackgroundSchema.nullable().optional(),
@@ -126,7 +128,7 @@ const projectDocumentSchema = z.object({
   fonts: z.array(fontSchema).optional(),
   canvas: z.object({ background: z.string().regex(/^#[0-9a-f]{6}$/i).default("#e9eaec") }).default({ background: "#e9eaec" }),
   styles: z.object({
-    label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional(), glowEnabled: z.boolean().optional(), glowColor: z.string().optional(), glowSize: z.number().min(0).finite().optional(), glowStrength: z.number().min(0).max(5).finite().optional(), glowBlur: z.number().min(0).finite().optional() }),
+    label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), letterSpacing: z.number().finite().optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional(), glowEnabled: z.boolean().optional(), glowColor: z.string().optional(), glowSize: z.number().min(0).finite().optional(), glowStrength: z.number().min(0).max(5).finite().optional(), glowBlur: z.number().min(0).finite().optional() }),
     area: z.object({ fill: z.string(), outline: z.string() }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
@@ -256,7 +258,7 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
   return projectDocumentSchema.parse(value);
 }
 
-export type ResolvedLabelStyle = { fontSize: number; fontFamily: LabelFont; color: string; alignment: LabelAlignment; background: LabelBackground | null; glowEnabled: boolean; glowColor: string; glowSize: number; glowStrength: number; glowBlur: number };
+export type ResolvedLabelStyle = { fontSize: number; fontFamily: LabelFont; letterSpacing: number; color: string; alignment: LabelAlignment; background: LabelBackground | null; glowEnabled: boolean; glowColor: string; glowSize: number; glowStrength: number; glowBlur: number };
 
 function applyDefinedLabelStyle(target: ResolvedLabelStyle, style: LabelStyle) {
   Object.assign(target, Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)));
@@ -266,6 +268,7 @@ export function resolveLabelArchetypeStyle(project: ProjectDocument, archetypeId
   const resolved: ResolvedLabelStyle = {
     fontSize: project.styles.label.fontSize,
     fontFamily: project.styles.label.fontFamily ?? "DM Sans",
+    letterSpacing: project.styles.label.letterSpacing ?? 0,
     color: project.styles.label.color,
     alignment: project.styles.label.alignment,
     background: project.styles.label.background ?? null,
@@ -296,6 +299,7 @@ export function resolveLabelStyle(project: ProjectDocument, label: Extract<Canva
     Object.assign(resolved, {
       fontSize: label.fontSize,
       fontFamily: label.fontFamily ?? "DM Sans",
+      letterSpacing: label.letterSpacing ?? 0,
       color: label.color,
       alignment: label.alignment,
       background: label.background ?? null,

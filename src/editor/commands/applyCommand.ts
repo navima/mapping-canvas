@@ -11,6 +11,7 @@ export type CanvasObjectUpdates = {
   text?: string;
   fontSize?: number;
   fontFamily?: LabelFont;
+  letterSpacing?: number;
   color?: string;
   alignment?: LabelAlignment;
   background?: LabelBackground | null;

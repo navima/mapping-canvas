@@ -4,30 +4,32 @@ export type LabelLayoutInput = {
   text: string;
   fontSize: number;
   fontFamily?: LabelFont;
+  letterSpacing?: number;
   alignment: LabelAlignment;
   rotation: number;
   position: Point;
 };
 
-type TextWidthMeasure = (text: string, fontSize: number, fontFamily: LabelFont) => number;
+type TextWidthMeasure = (text: string, fontSize: number, fontFamily: LabelFont, letterSpacing?: number) => number;
 
 let measurementContext: CanvasRenderingContext2D | null | undefined;
 
-function measureTextWidth(text: string, fontSize: number, fontFamily: LabelFont): number {
+function measureTextWidth(text: string, fontSize: number, fontFamily: LabelFont, letterSpacing = 0): number {
   if (measurementContext === undefined) {
     measurementContext = globalThis.document.createElement("canvas").getContext("2d");
   }
   if (measurementContext) measurementContext.font = `${fontSize}px "${fontFamily}"`;
-  return measurementContext?.measureText(text).width ?? text.length * fontSize * 0.7;
+  const baseWidth = measurementContext?.measureText(text).width ?? text.length * fontSize * 0.7;
+  return baseWidth + Math.max(0, text.length - 1) * letterSpacing;
 }
 
-export function getLabelTextBoxWidth(text: string, fontSize: number, measure: TextWidthMeasure = measureTextWidth, fontFamily: LabelFont = "DM Sans"): number {
-  return text.split("\n").reduce((width, line) => Math.max(width, measure(line, fontSize, fontFamily)), fontSize) + 20;
+export function getLabelTextBoxWidth(text: string, fontSize: number, measure: TextWidthMeasure = measureTextWidth, fontFamily: LabelFont = "DM Sans", letterSpacing = 0): number {
+  return text.split("\n").reduce((width, line) => Math.max(width, measure(line, fontSize, fontFamily, letterSpacing)), fontSize) + 20;
 }
 
-export function getLabelCollider(text: string, fontSize: number, fontFamily?: LabelFont) {
+export function getLabelCollider(text: string, fontSize: number, fontFamily?: LabelFont, letterSpacing = 0) {
   return {
-    width: getLabelTextBoxWidth(text, fontSize, undefined, fontFamily) + 20,
+    width: getLabelTextBoxWidth(text, fontSize, undefined, fontFamily, letterSpacing) + 20,
     height: Math.max(fontSize * 1.5, 26, text.split("\n").length * fontSize) + 10,
   };
 }
@@ -48,8 +50,9 @@ export function getLabelTextCenterOffset(
   alignment: LabelAlignment,
   fontFamily: LabelFont = "DM Sans",
   measure: TextWidthMeasure = measureTextWidth,
+  letterSpacing = 0,
 ): number {
-  const lineWidths = text.split("\n").map((line) => measure(line, fontSize, fontFamily));
+  const lineWidths = text.split("\n").map((line) => measure(line, fontSize, fontFamily, letterSpacing));
   const widestLine = Math.max(0, ...lineWidths);
   const textBoxWidth = Math.max(fontSize, widestLine) + 20;
   if (alignment === "left") return widestLine / 2;
@@ -72,12 +75,14 @@ export function getPositionPreservingLabelAnchor(
   nextText: string,
   measure: TextWidthMeasure = measureTextWidth,
   nextFontSize: number = label.fontSize,
+  nextLetterSpacing: number = label.letterSpacing ?? 0,
 ): Point {
-  if (label.alignment === "left" || (nextText === label.text && nextFontSize === label.fontSize)) return label.position;
+  if (label.alignment === "left" || (nextText === label.text && nextFontSize === label.fontSize && nextLetterSpacing === (label.letterSpacing ?? 0))) return label.position;
 
   const alignmentFactor = label.alignment === "right" ? 1 : 0.5;
-  const widthDifference = getLabelTextBoxWidth(label.text, label.fontSize, measure, label.fontFamily)
-    - getLabelTextBoxWidth(nextText, nextFontSize, measure, label.fontFamily);
+  const letterSpacing = label.letterSpacing ?? 0;
+  const widthDifference = getLabelTextBoxWidth(label.text, label.fontSize, measure, label.fontFamily, letterSpacing)
+    - getLabelTextBoxWidth(nextText, nextFontSize, measure, label.fontFamily, nextLetterSpacing);
   const localOffset = widthDifference * alignmentFactor;
   const radians = (label.rotation * Math.PI) / 180;
 
