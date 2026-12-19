@@ -4,6 +4,21 @@ import { createProject } from "./createProject";
 import { parseProjectDocument, resolveLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("defaults legacy geometry to straight lines and validates smoothness", () => {
+    const project = createProject();
+    const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
+    const path = { ...base, id: "path", type: "path", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], stroke: "#000000", strokeWidth: 2 };
+    const area = { ...base, id: "area", type: "area", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000" };
+    const legacy = parseProjectDocument({ ...project, objects: [path, area] });
+    expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0 }]);
+    const updated = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness: 0.75 } });
+    expect(updated.objects).toMatchObject([{ smoothness: 0.75 }, { smoothness: 0 }]);
+    for (const smoothness of [-0.1, 1.1, Infinity]) {
+      expect(() => parseProjectDocument({ ...project, objects: [{ ...area, smoothness }] })).toThrow();
+      expect(() => applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness } })).toThrow();
+    }
+  });
+
   it("stores a default canvas background and applies canvas updates", () => {
     const project = createProject();
     expect(project.canvas.background).toBe("#252525");

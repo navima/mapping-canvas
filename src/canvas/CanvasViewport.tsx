@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
+import type { Line as KonvaLine } from "konva/lib/shapes/Line";
 import { resolveLabelStyle, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
@@ -116,6 +117,7 @@ type CanvasViewportProps = {
   selectedObjectId: string | null;
   draftText: { objectId: string; text: string } | null;
   draftRotation: { objectId: string; rotation: number } | null;
+  draftSmoothness: { objectId: string; smoothness: number } | null;
   onSelect: (objectId: string | null) => void;
   onFocusLabel: (objectId: string) => void;
   onCreateLabel: (position: Point) => void;
@@ -136,6 +138,7 @@ export default function CanvasViewport({
   selectedObjectId,
   draftText,
   draftRotation,
+  draftSmoothness,
   onSelect,
   onFocusLabel,
   onCreateLabel,
@@ -158,6 +161,7 @@ export default function CanvasViewport({
   const [vertexPreview, setVertexPreview] = useState<{ objectId: string; index: number; point: Point } | null>(null);
   const [leaderPreview, setLeaderPreview] = useState<{ objectId: string; point: Point } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const geometryRefs = useRef(new Map<string, KonvaLine>());
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
@@ -263,33 +267,8 @@ export default function CanvasViewport({
           const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
           if (localX >= 0 && localX <= object.width && localY >= 0 && localY <= object.height) return object;
         } else if (object.type === "path" || object.type === "area") {
-          const angle = (-object.rotation * Math.PI) / 180;
-          const deltaX = position.x - object.position.x;
-          const deltaY = position.y - object.position.y;
-          const local = {
-            x: deltaX * Math.cos(angle) - deltaY * Math.sin(angle),
-            y: deltaX * Math.sin(angle) + deltaY * Math.cos(angle),
-          };
-          if (object.type === "area") {
-            let inside = false;
-            for (let index = 0, previous = object.points.length - 1; index < object.points.length; previous = index++) {
-              const a = object.points[index];
-              const b = object.points[previous];
-              if (((a.y > local.y) !== (b.y > local.y)) && (local.x < (b.x - a.x) * (local.y - a.y) / (b.y - a.y) + a.x)) inside = !inside;
-            }
-            if (inside) return object;
-          } else {
-            for (let index = 1; index < object.points.length; index += 1) {
-              const start = object.points[index - 1];
-              const end = object.points[index];
-              const dx = end.x - start.x;
-              const dy = end.y - start.y;
-              const lengthSquared = dx * dx + dy * dy;
-              const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((local.x - start.x) * dx + (local.y - start.y) * dy) / lengthSquared));
-              const nearest = { x: start.x + t * dx, y: start.y + t * dy };
-              if (Math.hypot(local.x - nearest.x, local.y - nearest.y) <= Math.max(object.strokeWidth / 2 + 4, 8 / camera.scale)) return object;
-            }
-          }
+          const screen = { x: position.x * camera.scale + camera.x, y: position.y * camera.scale + camera.y };
+          if (geometryRefs.current.get(object.id)?.intersects(screen)) return object;
         }
       }
     }
@@ -617,6 +596,8 @@ export default function CanvasViewport({
   const measurementEnd = measurementSegments[measurementSegments.length - 1]?.end ?? measurement?.cursor;
   const metersPerCanvasUnit = document.scale ? document.scale.meters / document.scale.canvasDistance : null;
   const distanceScale = getDistanceScale(camera.scale, metersPerCanvasUnit);
+  const draftPoints = draftGeometry ? [...draftGeometry.points, draftGeometry.cursor].filter((point, index, points) => index === 0 || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) > 1) : [];
+  if (draftGeometry?.kind === "region" && draftPoints.length > 1 && Math.hypot(draftPoints[0].x - draftPoints[draftPoints.length - 1].x, draftPoints[0].y - draftPoints[draftPoints.length - 1].y) <= 1) draftPoints.pop();
 
   return (
     <div
@@ -705,18 +686,19 @@ export default function CanvasViewport({
                   return [preview.x, preview.y];
                 }).flat();
                 const selected = selectedObjectId === object.id;
+                const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
                 return (
                   <Group key={object.id} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
-                        <Line points={points} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} lineJoin="round" />
-                        {selected && <Line points={points} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} lineJoin="round" />
+                        {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                       </>
                     ) : (
                       <>
-                        <Line points={points} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} lineCap="round" lineJoin="round" />
-                        <Line points={points} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} lineCap="round" lineJoin="round" />
-                        {selected && <Line points={points} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                        <Line points={points} tension={smoothness} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} lineCap="round" lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} hitStrokeWidth={Math.max(object.strokeWidth + 8, 16) / camera.scale} lineCap="round" lineJoin="round" />
+                        {selected && <Line points={points} tension={smoothness} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                       </>
                     )}
                     {selected && object.points.map((point, index) => {
@@ -831,8 +813,9 @@ export default function CanvasViewport({
               {draftGeometry && (
                 <Group listening={false}>
                   <Line
-                    points={[...draftGeometry.points, draftGeometry.cursor].flatMap((point) => [point.x, point.y])}
-                    closed={draftGeometry.kind === "region" && draftGeometry.points.length >= 3}
+                    points={draftPoints.flatMap((point) => [point.x, point.y])}
+                    tension={0.5}
+                    closed={draftGeometry.kind === "region" && draftPoints.length >= 3}
                     fill={draftGeometry.kind === "region" ? "#a9c7aa88" : undefined}
                     stroke={draftGeometry.kind === "river" ? "#5f86a6" : draftGeometry.kind === "road" ? "#ba6e3d" : "#47624d"}
                     strokeWidth={(draftGeometry.kind === "river" ? 8 : draftGeometry.kind === "road" ? 3 : 2) / camera.scale}

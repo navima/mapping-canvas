@@ -43,6 +43,7 @@ export default function App() {
   const [isLoadingProject, setIsLoadingProject] = useState(false);
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
+  const [smoothnessDraft, setSmoothnessDraft] = useState<{ objectId: string; smoothness: number } | null>(null);
   const [pendingTextFocusId, setPendingTextFocusId] = useState<string | null>(null);
   const labelTextInputRef = useRef<HTMLTextAreaElement>(null);
   const replacementInputRef = useRef<HTMLInputElement>(null);
@@ -159,6 +160,7 @@ export default function App() {
       zOrder: topZOrder + 1,
       styleOverrides: {},
       points: uniquePoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y })),
+      smoothness: 0.5,
       stroke: kind === "river" ? "#5f86a6" : document.styles.path.stroke,
       strokeWidth: kind === "river" ? 8 : document.styles.path.strokeWidth,
     };
@@ -184,6 +186,7 @@ export default function App() {
       zOrder: topZOrder + 1,
       styleOverrides: {},
       points: uniquePoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y })),
+      smoothness: 0.5,
       fill: document.styles.area.fill,
       outline: document.styles.area.outline,
     };
@@ -519,6 +522,14 @@ export default function App() {
     setRotationDraft(null);
   }
 
+  function commitSmoothnessDraft() {
+    const object = document.objects.find((item) => item.id === smoothnessDraft?.objectId);
+    if (smoothnessDraft && object && (object.type === "path" || object.type === "area") && object.smoothness !== smoothnessDraft.smoothness) {
+      execute({ type: "object.update", objectId: object.id, updates: { smoothness: smoothnessDraft.smoothness } });
+    }
+    setSmoothnessDraft(null);
+  }
+
   function updateProjectLabelDefault(property: keyof LabelStyle, value: LabelStyle[keyof LabelStyle]) {
     execute({ type: "label-default.update", updates: { [property]: value } });
   }
@@ -657,6 +668,7 @@ export default function App() {
             selectedObjectId={selectedObjectId}
             draftText={textDraft}
             draftRotation={rotationDraft}
+            draftSmoothness={smoothnessDraft}
             onSelect={setSelectedObjectId}
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
@@ -835,6 +847,7 @@ export default function App() {
                 <label className="property-field"><span>Type</span><select aria-label="Path kind" value={selectedPath.kind} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { kind: event.currentTarget.value as "road" | "river", stroke: event.currentTarget.value === "river" ? "#5f86a6" : document.styles.path.stroke, strokeWidth: event.currentTarget.value === "river" ? 8 : document.styles.path.strokeWidth } })}><option value="road">Road</option><option value="river">River</option></select></label>
                 <label className="property-field"><span>Color</span><input aria-label="Path color" type="color" value={selectedPath.stroke} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { stroke: event.currentTarget.value } })} /></label>
                 <label className="property-field"><span>Width</span><input aria-label="Path width" type="number" min="1" step="1" value={selectedPath.strokeWidth} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { strokeWidth: Math.max(1, Number(event.currentTarget.value)) } })} /></label>
+                <label className="property-field rotation-property"><span>Smoothness <output>{Math.round((smoothnessDraft?.objectId === selectedPath.id ? smoothnessDraft.smoothness : selectedPath.smoothness) * 100)}%</output></span><input aria-label="Path smoothness" type="range" min="0" max="1" step="0.01" value={smoothnessDraft?.objectId === selectedPath.id ? smoothnessDraft.smoothness : selectedPath.smoothness} onChange={(event) => setSmoothnessDraft({ objectId: selectedPath.id, smoothness: Number(event.currentTarget.value) })} onPointerUp={commitSmoothnessDraft} onKeyUp={commitSmoothnessDraft} onBlur={commitSmoothnessDraft} /></label>
                 <label className="property-field"><span>Rotation</span><input aria-label="Path rotation" type="number" step="1" value={selectedPath.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { rotation: Number(event.currentTarget.value) } })} /></label>
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedPath.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete path</button>
               </div>
@@ -846,6 +859,7 @@ export default function App() {
                 </div>
                 <label className="property-field"><span>Fill</span><input aria-label="Region fill" type="color" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} /></label>
                 <label className="property-field"><span>Outline</span><input aria-label="Region outline" type="color" value={selectedArea.outline} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { outline: event.currentTarget.value } })} /></label>
+                <label className="property-field rotation-property"><span>Smoothness <output>{Math.round((smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness) * 100)}%</output></span><input aria-label="Region smoothness" type="range" min="0" max="1" step="0.01" value={smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness} onChange={(event) => setSmoothnessDraft({ objectId: selectedArea.id, smoothness: Number(event.currentTarget.value) })} onPointerUp={commitSmoothnessDraft} onKeyUp={commitSmoothnessDraft} onBlur={commitSmoothnessDraft} /></label>
                 <label className="property-field"><span>Rotation</span><input aria-label="Region rotation" type="number" step="1" value={selectedArea.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { rotation: Number(event.currentTarget.value) } })} /></label>
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedArea.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete region</button>
               </div>

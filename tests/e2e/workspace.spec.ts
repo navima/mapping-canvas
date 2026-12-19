@@ -493,6 +493,41 @@ test("locks object dragging and restores movement when unlocked", async ({ page 
 });
 
 for (const shape of [
+  { name: "path", tool: "Draw road", label: "Path smoothness", points: [{ x: 200, y: 300 }, { x: 300, y: 200 }, { x: 400, y: 300 }], curvedPoint: { x: 225, y: 225 } },
+  { name: "region", tool: "Draw region", label: "Region smoothness", points: [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }, { x: 200, y: 280 }], curvedPoint: { x: 270, y: 120 } },
+]) {
+  test(`adjusts and selects a curved ${shape.name}`, async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator("[data-canvas-host]");
+    await page.getByRole("button", { name: shape.tool }).click();
+    for (const point of shape.points.slice(0, -1)) await canvas.click({ position: point });
+    await canvas.dblclick({ position: shape.points[shape.points.length - 1] });
+    const slider = page.getByRole("slider", { name: shape.label });
+    await expect(slider).toHaveValue("0.5");
+    const scene = canvas.locator("canvas").first();
+    const initial = await scene.screenshot();
+    await slider.scrollIntoViewIfNeeded();
+    const bounds = await slider.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds!.x + bounds!.width - 1, bounds!.y + bounds!.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await expect(slider).toHaveValue("1");
+    await expect.poll(async () => Buffer.compare(initial, await scene.screenshot())).not.toBe(0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(slider).toHaveValue("0.5");
+    await page.getByRole("button", { name: "Redo" }).click();
+    await expect(slider).toHaveValue("1");
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await canvas.click({ position: { x: 500, y: 350 } });
+    await expect(slider).toHaveCount(0);
+    await canvas.click({ position: shape.curvedPoint });
+    await expect(slider).toHaveValue("1");
+  });
+}
+
+for (const shape of [
   { name: "line", tool: "Draw road", position: "Path", body: { x: 270, y: 160 } },
   { name: "region", tool: "Draw region", position: "Region", body: { x: 270, y: 200 } },
 ]) {

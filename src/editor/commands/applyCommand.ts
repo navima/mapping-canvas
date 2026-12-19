@@ -18,6 +18,7 @@ export type CanvasObjectUpdates = {
   width?: number;
   height?: number;
   points?: Point[];
+  smoothness?: number;
   kind?: "road" | "river" | "region";
   fill?: string;
   outline?: string;

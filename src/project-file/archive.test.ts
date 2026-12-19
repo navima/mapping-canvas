@@ -6,6 +6,16 @@ import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
+  it("round-trips path and area smoothness", async () => {
+    const project = createProject();
+    const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
+    const document = { ...project, objects: [
+      { ...base, id: "path", type: "path" as const, kind: "road" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], smoothness: 0.25, stroke: "#000000", strokeWidth: 2 },
+      { ...base, id: "area", type: "area" as const, kind: "region" as const, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], smoothness: 0.8, fill: "#ffffff", outline: "#000000" },
+    ] };
+    await expect(readProjectArchive(await writeProjectArchive(document))).resolves.toEqual(document);
+  });
+
   it("round-trips layer order, visibility, and object membership", async () => {
     const project = createProject();
     const layers = [{ ...project.layers[1], visible: false }, project.layers[0]];

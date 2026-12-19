@@ -69,6 +69,7 @@ const areaSchema = objectBaseSchema.extend({
   type: z.literal("area"),
   kind: z.enum(["region"]).optional().default("region"),
   points: z.array(pointSchema).min(3),
+  smoothness: z.number().min(0).max(1).finite().default(0),
   fill: z.string(),
   outline: z.string(),
 });
@@ -77,6 +78,7 @@ const pathSchema = objectBaseSchema.extend({
   type: z.literal("path"),
   kind: z.enum(["road", "river"]).optional().default("road"),
   points: z.array(pointSchema).min(2),
+  smoothness: z.number().min(0).max(1).finite().default(0),
   stroke: z.string(),
   strokeWidth: z.number().positive().finite(),
 });
