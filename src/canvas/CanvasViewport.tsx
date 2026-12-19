@@ -40,6 +40,7 @@ type PointerInteraction = {
   pointerId: number;
   tool: Tool;
   start: Point;
+  lastPosition: Point;
   objectId: string | null;
   vertexIndex: number | null;
   leaderEndpoint: boolean;
@@ -184,7 +185,14 @@ export default function CanvasViewport({
       const pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
       const currentCamera = cameraRef.current;
       const scaleFactor = Math.exp(-event.deltaY * 0.001);
-      onCameraChange(zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor));
+      const zoomedCamera = zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor);
+      const interaction = interactionRef.current;
+      if (interaction?.tool === "pan") {
+        interaction.start = interaction.lastPosition;
+        interaction.cameraOrigin = zoomedCamera;
+      }
+      cameraRef.current = zoomedCamera;
+      onCameraChange(zoomedCamera);
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
@@ -386,6 +394,7 @@ export default function CanvasViewport({
       pointerId: event.pointerId,
       tool: interactionTool,
       start: screenPosition,
+      lastPosition: screenPosition,
       objectId: interactionTool === "select" ? hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null : null,
       vertexIndex: interactionTool === "select" ? hitVertex?.index ?? null : null,
       leaderEndpoint: Boolean(hitLeaderHandle),
@@ -442,6 +451,7 @@ export default function CanvasViewport({
       return;
     }
     if (interaction.pointerId !== event.pointerId) return;
+    interaction.lastPosition = position;
     if (interaction.measurementMode && interaction.origin) {
       setMeasurement((current) => current ? { ...current, cursor: toProjectPosition(position) } : current);
       return;
@@ -453,11 +463,13 @@ export default function CanvasViewport({
     if (!interaction.moved && Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3) return;
     interaction.moved = true;
     if (interaction.tool === "pan" && interaction.cameraOrigin) {
-      onCameraChange({
+      const pannedCamera = {
         ...interaction.cameraOrigin,
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
-      });
+      };
+      cameraRef.current = pannedCamera;
+      onCameraChange(pannedCamera);
     } else if (interaction.tool === "select" && interaction.objectId && interaction.leaderEndpoint) {
       setLeaderPreview({ objectId: interaction.objectId, point: toProjectPosition(position) });
     } else if (interaction.tool === "select" && interaction.objectId && interaction.vertexIndex !== null) {

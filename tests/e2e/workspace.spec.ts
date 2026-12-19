@@ -1287,6 +1287,33 @@ test("zooms around the mouse wheel position", async ({ page }) => {
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
 });
 
+test("keeps wheel zoom and its anchor while continuing to pan", async ({ page }) => {
+  for (const button of ["left", "right"] as const) {
+    await page.goto("/");
+    const canvas = page.locator("[data-canvas-host]");
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 180, y: 140 } });
+    if (button === "left") await page.getByRole("button", { name: "Pan", exact: true }).click();
+    const bounds = await canvas.boundingBox();
+    expect(bounds).not.toBeNull();
+
+    await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
+    await page.mouse.down({ button });
+    await page.mouse.move(bounds!.x + 340, bounds!.y + 220);
+    await page.mouse.wheel(0, -250);
+    await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+    const scale = await canvasScale(page);
+    await page.mouse.move(bounds!.x + 380, bounds!.y + 250);
+    await page.mouse.up({ button });
+    expect(await canvasScale(page)).toBeCloseTo(scale);
+
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await canvas.click({ position: { x: 380 + (220 - 340) * scale, y: 250 + (160 - 220) * scale } });
+    await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
+    await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
+  }
+});
+
 test("pinch zooms around the touch midpoint", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
