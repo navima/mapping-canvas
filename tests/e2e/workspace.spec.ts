@@ -1287,6 +1287,52 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   expect(Buffer.compare(beforeDrop, afterDrop)).not.toBe(0);
 });
 
+test("rotates images around their center and keeps them selectable", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 100;
+    image.height = 60;
+    const context = image.getContext("2d")!;
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, image.width, image.height);
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 210, clientY: bounds.top + 160 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const scene = canvas.locator("canvas").first();
+  const pixel = (x: number, y: number) => scene.evaluate((element, point) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data).slice(0, 3), { x, y });
+  await expect.poll(async () => isRed(await pixel(260, 190))).toBe(true);
+  const rotation = page.getByRole("slider", { name: "Image rotation" });
+  for (const value of ["45", "90"]) {
+    await rotation.evaluate((element, next) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, next);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  }
+  await rotation.dispatchEvent("pointerup");
+  await expect(rotation).toHaveValue("90");
+  await expect.poll(async () => isRed(await pixel(260, 145))).toBe(true);
+  await expect.poll(async () => isRed(await pixel(215, 165))).toBe(false);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rotation).toHaveValue("0");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(rotation).toHaveValue("90");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 400, y: 300 } });
+  await canvas.click({ position: { x: 260, y: 145 } });
+  await expect(rotation).toHaveValue("90");
+  await expect(page.getByRole("spinbutton", { name: "Image position X" })).toHaveValue("210");
+  await expect(page.getByRole("spinbutton", { name: "Image position Y" })).toHaveValue("160");
+});
+
 test("lists project images and deletes only unreferenced images", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -1351,9 +1397,12 @@ test("replaces an image in place and supports undo and redo", async ({ page }) =
 
   await page.getByRole("spinbutton", { name: "Image width" }).fill("80");
   await page.getByRole("spinbutton", { name: "Image height" }).fill("60");
-  await page.getByRole("spinbutton", { name: "Image rotation" }).fill("15");
+  const rotation = page.getByRole("slider", { name: "Image rotation" });
+  await rotation.fill("15");
+  await rotation.dispatchEvent("pointerup");
   const scene = canvas.locator("canvas").first();
-  const original = await scene.screenshot();
+  const centerPixel = () => scene.evaluate((element) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(340, 230, 1, 1).data).slice(0, 3));
+  await expect.poll(async () => isRed(await centerPixel())).toBe(true);
   const chooserPromise = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Replace image" }).click();
   const chooser = await chooserPromise;
@@ -1363,19 +1412,18 @@ test("replaces an image in place and supports undo and redo", async ({ page }) =
   await expect(page.getByRole("spinbutton", { name: "Image position Y" })).toHaveValue("200");
   await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("80");
   await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("60");
-  await expect(page.getByRole("spinbutton", { name: "Image rotation" })).toHaveValue("15");
-  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
-  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
-  const replaced = await scene.screenshot();
+  await expect(rotation).toHaveValue("15");
+  await expect(page.getByRole("list", { name: "Objects in Images" }).getByRole("listitem")).toHaveCount(1);
+  await expect.poll(async () => isBlue(await centerPixel())).toBe(true);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).toBe(0);
+  await expect.poll(async () => isRed(await centerPixel())).toBe(true);
   await page.getByRole("button", { name: "Redo" }).click();
-  await expect.poll(async () => Buffer.compare(replaced, await scene.screenshot())).toBe(0);
+  await expect.poll(async () => isBlue(await centerPixel())).toBe(true);
 
   await page.getByRole("checkbox", { name: "Lock position" }).check();
-  await page.mouse.move(bounds!.x + 305, bounds!.y + 205);
+  await page.mouse.move(bounds!.x + 340, bounds!.y + 230);
   await page.mouse.down();
-  await page.mouse.move(bounds!.x + 345, bounds!.y + 225);
+  await page.mouse.move(bounds!.x + 380, bounds!.y + 250);
   await page.mouse.up();
   await expect(page.getByRole("spinbutton", { name: "Image position X" })).toHaveValue("300");
   await expect(page.getByRole("spinbutton", { name: "Image position Y" })).toHaveValue("200");

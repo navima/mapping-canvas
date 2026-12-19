@@ -553,9 +553,10 @@ export default function App() {
   }
 
   function commitRotationDraft() {
-    if (!selectedLabel || rotationDraft?.objectId !== selectedLabel.id) return;
-    if (rotationDraft.rotation !== selectedLabel.rotation) {
-      execute({ type: "object.update", objectId: selectedLabel.id, updates: { rotation: rotationDraft.rotation } });
+    const object = document.objects.find((item) => item.id === rotationDraft?.objectId);
+    if (!rotationDraft || !object || (object.type !== "label" && object.type !== "image")) return;
+    if (rotationDraft.rotation !== object.rotation) {
+      execute({ type: "object.update", objectId: object.id, updates: { rotation: rotationDraft.rotation } });
     }
     setRotationDraft(null);
   }
@@ -861,7 +862,7 @@ export default function App() {
                   <NumericInput label="X" aria-label="Image position X" step="1" value={selectedImage.position.x} onChange={(event) => updateImagePosition(selectedImage.id, "x", event.currentTarget.value)} />
                   <NumericInput label="Y" aria-label="Image position Y" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} />
                 </div>
-                <NumericInput label="Rotation" aria-label="Image rotation" step="1" value={selectedImage.rotation} onChange={(event) => updateImageProperty(selectedImage.id, "rotation", event.currentTarget.value)} />
+                <SliderInput label={<>Rotation <output>{rotationDraft?.objectId === selectedImage.id ? rotationDraft.rotation : selectedImage.rotation}°</output></>} className="rotation-property" aria-label="Image rotation" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedImage.id ? rotationDraft.rotation : selectedImage.rotation} onChange={(event) => setRotationDraft({ objectId: selectedImage.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} />
                 <div className="property-row">
                   <NumericInput label="Width" aria-label="Image width" min="1" step="1" value={selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} />
                   <NumericInput label="Height" aria-label="Image height" min="1" step="1" value={selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} />

@@ -8,12 +8,13 @@ type CanvasImageRendererProps = {
   object: ImageObject;
   assetStore: AssetStore;
   position: Point;
+  rotation: number;
   selected: boolean;
   scale: number;
   onNodeChange: (node: KonvaGroup | null) => void;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, selected, scale, onNodeChange }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, scale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const blob = assetStore.get(object.assetId);
 
@@ -38,7 +39,7 @@ export default function CanvasImageRenderer({ object, assetStore, position, sele
   }, [blob, object.assetId]);
 
   return (
-    <Group ref={onNodeChange} x={position.x} y={position.y} rotation={object.rotation} listening={false}>
+    <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} listening={false}>
       {image && <KonvaImage image={image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect

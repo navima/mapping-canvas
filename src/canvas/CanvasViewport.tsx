@@ -290,11 +290,12 @@ export default function CanvasViewport({
           const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
           if (localX >= hitX && localX <= hitX + hitWidth && localY >= -5 && localY <= collider.height - 5) return object;
         } else if (object.type === "image") {
-          const angle = (-object.rotation * Math.PI) / 180;
-          const deltaX = position.x - object.position.x;
-          const deltaY = position.y - object.position.y;
-          const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle);
-          const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
+          const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
+          const angle = (-rotation * Math.PI) / 180;
+          const deltaX = position.x - object.position.x - object.width / 2;
+          const deltaY = position.y - object.position.y - object.height / 2;
+          const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + object.width / 2;
+          const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle) + object.height / 2;
           if (localX >= 0 && localX <= object.width && localY >= 0 && localY <= object.height) return object;
         } else if (object.type === "path" || object.type === "area") {
           const screen = { x: position.x * camera.scale + camera.x, y: position.y * camera.scale + camera.y };
@@ -734,7 +735,8 @@ export default function CanvasViewport({
               {renderObjects.map((object) => {
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
+                const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
