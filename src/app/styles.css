@@ -108,7 +108,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .properties-section { flex: 1 1 210px; min-height: 145px; padding-top: 13px; overflow-y: auto; }
 .properties-section .panel-heading { margin-bottom: 16px; }
 .lock-property { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: #b7c4b8; font-size: 11px; cursor: pointer; }
-.lock-property input { margin: 0; accent-color: var(--accent); }
+.lock-property input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; display: grid; place-items: center; margin: 0; appearance: none; border: 1px solid #536259; border-radius: 3px; background: #202b25; cursor: pointer; }
+.lock-property input[type="checkbox"]::after { width: 7px; height: 4px; content: ""; border-bottom: 1.5px solid #18211d; border-left: 1.5px solid #18211d; opacity: 0; transform: translateY(-1px) rotate(-45deg); }
+.lock-property input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+.lock-property input[type="checkbox"]:checked::after { opacity: 1; }
+.lock-property input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lock-property input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .z-order-property { margin-bottom: 12px; }
 .empty-properties { display: flex; align-items: center; flex-direction: column; gap: 8px; padding: 21px 10px; color: #87948b; text-align: center; }
 .empty-ring { width: 34px; height: 34px; display: grid; place-items: center; margin-bottom: 3px; border: 1px solid #3c4a41; border-radius: 50%; color: #91a096; }
