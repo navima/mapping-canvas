@@ -492,6 +492,127 @@ test("locks object dragging and restores movement when unlocked", async ({ page 
   await expect(positionX).toHaveValue("280");
 });
 
+test("inserts on a rotated path at the zoomed cursor position", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw road" }).click();
+  await canvas.click({ position: { x: 200, y: 300 } });
+  await canvas.click({ position: { x: 300, y: 200 } });
+  await canvas.dblclick({ position: { x: 400, y: 300 } });
+  await page.getByRole("spinbutton", { name: "Path rotation" }).fill("90");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 275, bounds!.y + 350);
+  await page.mouse.wheel(0, -250);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+  await canvas.dblclick({ position: { x: 275, y: 350 } });
+  const points = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; points: () => number[] }> }> } }).Konva;
+    return konva.stages[0].find("Line").find((line) => line.stroke() === "#ba6e3d")!.points();
+  });
+  expect(points).toHaveLength(8);
+  expect(points[2]).toBeCloseTo(50, 0);
+  expect(points[3]).toBeCloseTo(-75, 0);
+  await canvas.dblclick({ position: { x: 275, y: 350 } });
+  const remaining = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; points: () => number[] }> }> } }).Konva;
+    return konva.stages[0].find("Line").find((line) => line.stroke() === "#ba6e3d")!.points();
+  });
+  expect(remaining).toEqual([...points.slice(0, 2), ...points.slice(4)]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  const restored = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; points: () => number[] }> }> } }).Konva;
+    return konva.stages[0].find("Line").find((line) => line.stroke() === "#ba6e3d")!.points();
+  });
+  expect(restored).toEqual(points);
+});
+
+for (const shape of [
+  { name: "path", tool: "Draw road", stroke: "#ba6e3d", points: [{ x: 200, y: 300 }, { x: 300, y: 200 }, { x: 400, y: 300 }], click: { x: 250, y: 225 }, insertIndex: 1 },
+  { name: "region", tool: "Draw region", stroke: "#47624d", points: [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }, { x: 200, y: 280 }], click: { x: 176, y: 220 }, insertIndex: 4 },
+]) {
+  test(`inserts a control point on a curved ${shape.name} with undo`, async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator("[data-canvas-host]");
+    await page.getByRole("button", { name: shape.tool }).click();
+    for (const point of shape.points.slice(0, -1)) await canvas.click({ position: point });
+    await canvas.dblclick({ position: shape.points[shape.points.length - 1] });
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    const coordinates = () => page.evaluate((stroke) => {
+      const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; points: () => number[] }> }> } }).Konva;
+      return konva.stages[0].find("Line").find((line) => line.stroke() === stroke)!.points();
+    }, shape.stroke);
+    const original = await coordinates();
+    if (shape.name === "region") {
+      await canvas.dblclick({ position: { x: 270, y: 220 } });
+      expect(await coordinates()).toEqual(original);
+    }
+    const lock = page.getByRole("checkbox", { name: "Lock position" });
+    await lock.check();
+    await canvas.dblclick({ position: shape.click });
+    expect(await coordinates()).toEqual(original);
+    await lock.uncheck();
+    await canvas.dblclick({ position: shape.click });
+    const inserted = await coordinates();
+    expect(inserted).toHaveLength(original.length + 2);
+    expect(inserted[shape.insertIndex * 2] + shape.points[0].x).toBeCloseTo(shape.click.x, 0);
+    expect(inserted[shape.insertIndex * 2 + 1] + shape.points[0].y).toBeCloseTo(shape.click.y, 0);
+    expect([...inserted.slice(0, shape.insertIndex * 2), ...inserted.slice(shape.insertIndex * 2 + 2)]).toEqual(original);
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await coordinates()).toEqual(original);
+    await page.getByRole("button", { name: "Redo" }).click();
+    expect(await coordinates()).toEqual(inserted);
+    const bounds = await canvas.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.mouse.move(bounds!.x + shape.click.x, bounds!.y + shape.click.y);
+    await page.mouse.down();
+    await page.mouse.move(bounds!.x + shape.click.x + 20, bounds!.y + shape.click.y + 10);
+    await page.mouse.up();
+    const moved = await coordinates();
+    expect(moved[shape.insertIndex * 2]).toBeCloseTo(inserted[shape.insertIndex * 2] + 20, 0);
+    expect(moved[shape.insertIndex * 2 + 1]).toBeCloseTo(inserted[shape.insertIndex * 2 + 1] + 10, 0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await coordinates()).toEqual(inserted);
+  });
+}
+
+for (const shape of [
+  { name: "path", tool: "Draw road", stroke: "#ba6e3d", points: [{ x: 200, y: 300 }, { x: 300, y: 200 }, { x: 400, y: 300 }], minimum: 2 },
+  { name: "region", tool: "Draw region", stroke: "#47624d", points: [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }, { x: 200, y: 280 }], minimum: 3 },
+]) {
+  test(`deletes a ${shape.name} control point with undo and respects minimum geometry`, async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator("[data-canvas-host]");
+    await page.getByRole("button", { name: shape.tool }).click();
+    for (const point of shape.points.slice(0, -1)) await canvas.click({ position: point });
+    await canvas.dblclick({ position: shape.points[shape.points.length - 1] });
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    const coordinates = () => page.evaluate((stroke) => {
+      const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; points: () => number[] }> }> } }).Konva;
+      return konva.stages[0].find("Line").find((line) => line.stroke() === stroke)!.points();
+    }, shape.stroke);
+    const original = await coordinates();
+    const lock = page.getByRole("checkbox", { name: "Lock position" });
+    await lock.check();
+    await canvas.dblclick({ position: shape.points[1] });
+    expect(await coordinates()).toEqual(original);
+    await lock.uncheck();
+    await canvas.dblclick({ position: shape.points[1] });
+    const reduced = await coordinates();
+    expect(reduced).toEqual([...original.slice(0, 2), ...original.slice(4)]);
+    expect(reduced).toHaveLength(shape.minimum * 2);
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await coordinates()).toEqual(original);
+    await page.getByRole("button", { name: "Redo" }).click();
+    expect(await coordinates()).toEqual(reduced);
+    await canvas.dblclick({ position: shape.points[0] });
+    expect(await coordinates()).toEqual(reduced);
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await coordinates()).toEqual(original);
+  });
+}
+
 for (const shape of [
   { name: "path", tool: "Draw road", label: "Path smoothness", points: [{ x: 200, y: 300 }, { x: 300, y: 200 }, { x: 400, y: 300 }], curvedPoint: { x: 225, y: 225 } },
   { name: "region", tool: "Draw region", label: "Region smoothness", points: [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }, { x: 200, y: 280 }], curvedPoint: { x: 270, y: 120 } },

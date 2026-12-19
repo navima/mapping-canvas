@@ -6,6 +6,7 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
+import { nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -655,7 +656,34 @@ export default function CanvasViewport({
         const bounds = event.currentTarget.getBoundingClientRect();
         const screenPosition = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
         const position = toProjectPosition(screenPosition);
+        const vertex = findLabelLeaderHandle(position) ? null : findVertexAtPoint(position);
+        if (vertex) {
+          event.preventDefault();
+          onSelect(vertex.object.id);
+          const minimumPoints = vertex.object.type === "path" ? 2 : 3;
+          if (vertex.object.points.length > minimumPoints) {
+            onUpdateObjectPoints(vertex.object.id, vertex.object.points.filter((_, index) => index !== vertex.index));
+          }
+          return;
+        }
         const object = findObjectAtPoint(position);
+        if (object && !object.locked && (object.type === "path" || object.type === "area")) {
+          const line = geometryRefs.current.get(object.id);
+          if (!line) return;
+          const angle = -object.rotation * Math.PI / 180;
+          const deltaX = position.x - object.position.x;
+          const deltaY = position.y - object.position.y;
+          const local = { x: deltaX * Math.cos(angle) - deltaY * Math.sin(angle), y: deltaX * Math.sin(angle) + deltaY * Math.cos(angle) };
+          const nearest = nearestGeometrySegment(line, local);
+          const threshold = (object.type === "path" ? Math.max(8, object.strokeWidth / 2 + 4) : 8) / camera.scale;
+          if (!nearest || nearest.distance > threshold || object.points.some((point) => Math.hypot(point.x - local.x, point.y - local.y) <= 8 / camera.scale)) return;
+          const points = [...object.points];
+          points.splice(nearest.index + 1, 0, nearest.point);
+          event.preventDefault();
+          onSelect(object.id);
+          onUpdateObjectPoints(object.id, points);
+          return;
+        }
         logPointerHitDetection("doubleclick:focus-label", activeTool, position, object?.id ?? null, (event.target as HTMLElement).tagName);
         if (object?.type !== "label") return;
         event.preventDefault();
@@ -691,7 +719,7 @@ export default function CanvasViewport({
                   <Group key={object.id} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                       </>
                     ) : (
