@@ -1041,8 +1041,10 @@ test("drags numeric properties as one undoable edit", async ({ page }) => {
   await page.getByRole("button", { name: "Add label" }).click();
   await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
 
-  const dragInput = async (input: ReturnType<Page["getByRole"]>, distance: number, preview?: string) => {
+  const scene = page.locator("[data-canvas-host] canvas").first();
+  const dragInput = async (input: ReturnType<Page["getByRole"]>, distance: number, preview?: string, canvasPreview = false, previewText?: string) => {
     await input.scrollIntoViewIfNeeded();
+    const original = canvasPreview ? await scene.screenshot() : null;
     const bounds = await input.boundingBox();
     expect(bounds).not.toBeNull();
     const startX = bounds!.x + 12;
@@ -1051,12 +1053,14 @@ test("drags numeric properties as one undoable edit", async ({ page }) => {
     await page.mouse.down();
     await page.mouse.move(startX + distance, startY, { steps: 5 });
     if (preview !== undefined) await expect(input).toHaveValue(preview);
+    if (original) await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+    if (previewText) await expect(page.getByText(previewText)).toBeVisible();
     await page.mouse.up();
   };
 
   const position = page.getByRole("spinbutton", { name: "Position X" });
   await expect(position).toHaveValue("220");
-  await dragInput(position, 40, "230");
+  await dragInput(position, 40, "230", true);
   await expect(position).toHaveValue("230");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(position).toHaveValue("220");
@@ -1065,17 +1069,23 @@ test("drags numeric properties as one undoable edit", async ({ page }) => {
   const positionBounds = await position.boundingBox();
   expect(positionBounds).not.toBeNull();
   await page.mouse.move(positionBounds!.x + 12, positionBounds!.y + positionBounds!.height / 2);
+  const original = await scene.screenshot();
   await page.mouse.down();
   await page.mouse.move(positionBounds!.x + 52, positionBounds!.y + positionBounds!.height / 2);
   await expect(position).toHaveValue("230");
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).not.toBe(0);
+  await page.mouse.move(positionBounds!.x + 12, positionBounds!.y + positionBounds!.height / 2);
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).toBe(0);
+  await page.mouse.move(positionBounds!.x + 52, positionBounds!.y + positionBounds!.height / 2);
   const pointerId = Number(await position.getAttribute("data-pointer-id"));
   await position.dispatchEvent("pointercancel", { pointerId });
   await page.mouse.up();
   await expect(position).toHaveValue("220");
+  await expect.poll(async () => Buffer.compare(original, await scene.screenshot())).toBe(0);
 
   const spacing = page.getByRole("spinbutton", { name: "Label letter spacing" });
   await expect(spacing).toHaveValue("0");
-  await dragInput(spacing, 40, "5");
+  await dragInput(spacing, 40, "5", true);
   await expect(spacing).toHaveValue("5");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(spacing).toHaveValue("0");
@@ -1089,7 +1099,7 @@ test("drags numeric properties as one undoable edit", async ({ page }) => {
 
   await page.getByRole("button", { name: "Open project settings" }).click();
   const scale = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
-  await dragInput(scale, 40, "10");
+  await dragInput(scale, 40, "10", false, "1 unit = 10.0 m");
   await expect(page.getByText("1 unit = 10.0 m")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(scale).toHaveValue("");

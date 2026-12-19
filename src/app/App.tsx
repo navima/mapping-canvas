@@ -5,12 +5,12 @@ import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
-import type { EditorCommand } from "../editor/commands/applyCommand";
+import { applyCommand, type EditorCommand } from "../editor/commands/applyCommand";
 import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
-import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
+import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
 type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
 
@@ -28,6 +28,8 @@ function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
 export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
   const { document } = state;
+  const [numericPreview, setNumericPreview] = useState<typeof document | null>(null);
+  const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
@@ -129,7 +131,8 @@ export default function App() {
   }, [pendingTextFocusId, selectedLabel?.id]);
 
   function execute(command: EditorCommand) {
-    dispatch({ type: "execute", command });
+    if (isNumericPreview.current) setNumericPreview(applyCommand(document, command));
+    else dispatch({ type: "execute", command });
   }
 
   function commitProjectName() {
@@ -615,7 +618,7 @@ export default function App() {
   }
 
   return (
-    <main className="workspace">
+    <NumericDragProvider value={{ preview: (update) => { setNumericPreview(null); isNumericPreview.current = true; try { update(); } finally { isNumericPreview.current = false; } }, clear: () => setNumericPreview(null) }}><main className="workspace">
       <header className="topbar">
         <a className="brand" href="#workspace" aria-label="Mapping Canvas home">
           <span className="brand-icon"><Compass size={18} strokeWidth={1.8} /></span>
@@ -700,7 +703,7 @@ export default function App() {
 
         <section className="canvas-column" aria-label="Editor">
           <CanvasViewport
-            document={document}
+            document={numericPreview ?? document}
             camera={camera}
             assetStore={assetStore}
             activeTool={activeTool}
@@ -813,14 +816,14 @@ export default function App() {
               <DropdownInput label="Layer" className="z-order-property" aria-label="Object layer" value={selectedObject.layerId} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { layerId: event.currentTarget.value } })}>{[...document.layers].reverse().map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</DropdownInput>
             )}
             {selectedObject && (
-              <NumericInput label="Z-order" className="z-order-property" key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" step="1" defaultValue={selectedObject.zOrder} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+              <NumericInput label="Z-order" className="z-order-property" key={`${selectedObject.id}-z-order-${selectedObject.zOrder}`} aria-label="Z-order" step="1" defaultValue={selectedObject.zOrder} onDragPreview={(value) => { updateObjectZOrder(selectedObject.id, value); }} onBlur={(event) => { const value = updateObjectZOrder(selectedObject.id, event.currentTarget.value); event.currentTarget.value = String(value ?? selectedObject.zOrder); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
             )}
             {selectedLabel ? (
               <div className="properties-form">
                 <DropdownInput label="Archetype" aria-label="Label archetype" value={selectedLabel.archetypeId ?? "default"} onChange={(event) => execute({ type: "object.update", objectId: selectedLabel.id, updates: { archetypeId: event.currentTarget.value, styleOverrides: {} } })}>{(document.labelArchetypes ?? []).map((archetype) => <option key={archetype.id} value={archetype.id}>{archetype.name}</option>)}</DropdownInput>
                 <div className="property-row">
-                  <NumericInput label="X" key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" step="1" defaultValue={selectedLabel.position.x} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
-                  <NumericInput label="Y" key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" step="1" defaultValue={selectedLabel.position.y} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+                  <NumericInput label="X" key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" step="1" defaultValue={selectedLabel.position.x} onDragPreview={(value) => updateLabelPosition(selectedLabel.id, "x", value)} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+                  <NumericInput label="Y" key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" step="1" defaultValue={selectedLabel.position.y} onDragPreview={(value) => updateLabelPosition(selectedLabel.id, "y", value)} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                 </div>
                 <CheckboxInput label="Leader line" aria-label="Label leader line" checked={Boolean(selectedLabel.leaderEnd)} onChange={(event) => updateLabelLeaderEnd(selectedLabel.id, event.currentTarget.checked ? { x: selectedLabel.position.x + 80, y: selectedLabel.position.y + 50 } : null)} />
                 {selectedLabel.leaderEnd && <div className="property-row">
@@ -830,7 +833,7 @@ export default function App() {
                 <SliderInput label="Rotation" aria-label="Rotation" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} />
                 <MultilineInput label="Text" ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} />
                 <DropdownInput label="Font" reset={{ label: "Reset font override", title: "Reset font override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontFamily") : false, onReset: () => resetLabelStyle(selectedLabel.id, "fontFamily") }} aria-label="Font" value={selectedLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</DropdownInput>
-                <NumericInput label="Font size" reset={{ label: "Reset font size override", title: "Reset font size override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontSize") : false, onReset: () => resetLabelStyle(selectedLabel.id, "fontSize") }} aria-label="Font size" key={`${selectedLabel.id}-size-${selectedLabelStyle!.fontSize}`} min="0" step="any" defaultValue={selectedLabelStyle!.fontSize} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+                <NumericInput label="Font size" reset={{ label: "Reset font size override", title: "Reset font size override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontSize") : false, onReset: () => resetLabelStyle(selectedLabel.id, "fontSize") }} aria-label="Font size" key={`${selectedLabel.id}-size-${selectedLabelStyle!.fontSize}`} min="0" step="any" defaultValue={selectedLabelStyle!.fontSize} onDragPreview={(value) => { updateLabelFontSize(selectedLabel.id, value); }} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                 <NumericInput label="Letter spacing" reset={{ label: "Reset letter spacing override", title: "Reset letter spacing override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "letterSpacing") : false, onReset: () => resetLabelStyle(selectedLabel.id, "letterSpacing") }} aria-label="Label letter spacing" step="0.5" value={selectedLabelStyle!.letterSpacing} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateLabelStyle(selectedLabel.id, "letterSpacing", value); }} />
                 <ColorInput label="Color" reset={{ label: "Reset color override", title: "Reset color override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "color") : false, onReset: () => resetLabelStyle(selectedLabel.id, "color") }} aria-label="Label color" value={selectedLabelStyle!.color} onChange={(event) => updateLabelStyle(selectedLabel.id, "color", event.currentTarget.value)} />
                 <CheckboxInput label="Glow" reset={{ label: "Reset glow override", title: "Reset glow override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "glowEnabled") : false, onReset: () => resetLabelStyle(selectedLabel.id, "glowEnabled") }} aria-label="Label glow" checked={selectedLabelStyle!.glowEnabled} onChange={(event) => updateLabelStyle(selectedLabel.id, "glowEnabled", event.currentTarget.checked)} />
@@ -962,7 +965,7 @@ export default function App() {
             </div>
             <div className="setting-item">
               <span className="setting-name">Scale</span>
-              <span className="scale-value">{document.scale ? `1 unit = ${(document.scale.meters / document.scale.canvasDistance).toPrecision(3)} m` : "Not set"}</span>
+              <span className="scale-value">{(numericPreview ?? document).scale ? `1 unit = ${((numericPreview ?? document).scale!.meters / (numericPreview ?? document).scale!.canvasDistance).toPrecision(3)} m` : "Not set"}</span>
               <NumericInput label="m / unit" className="scale-input-field" inline
                   key={document.scale ? `${document.scale.canvasDistance}-${document.scale.meters}` : "unset"}
                   aria-label="Meters per canvas unit"
@@ -970,6 +973,7 @@ export default function App() {
                   step="any"
                   placeholder="Not set"
                   defaultValue={document.scale ? document.scale.meters / document.scale.canvasDistance : ""}
+                  onDragPreview={updateScaleMetersPerCanvasUnit}
                   onBlur={(event) => updateScaleMetersPerCanvasUnit(event.currentTarget.value)}
                   onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
                 />
@@ -1032,6 +1036,6 @@ export default function App() {
           </section>
         </aside>}
       </div>
-    </main>
+    </main></NumericDragProvider>
   );
 }

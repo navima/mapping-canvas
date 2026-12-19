@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { RotateCcw } from "lucide-react";
 
@@ -16,17 +16,26 @@ function Field({ label, className, reset, inline, children }: FieldProps & { inl
 
 type InputProps = FieldProps & Omit<ComponentProps<"input">, "type">;
 
+type NumericDragActions = { preview: (update: () => void) => void; clear: () => void };
+const NumericDragContext = createContext<NumericDragActions | null>(null);
+
+export function NumericDragProvider({ value, children }: { value: NumericDragActions; children: ReactNode }) {
+  return <NumericDragContext.Provider value={value}>{children}</NumericDragContext.Provider>;
+}
+
 export function TextInput({ label, className, reset, ...props }: InputProps) {
   return <Field label={label} className={className} reset={reset}><input type="text" {...props} /></Field>;
 }
 
-export function NumericInput({ label, className, reset, inline, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture, onBlur, ...props }: InputProps & { inline?: boolean }) {
+export function NumericInput({ label, className, reset, inline, onDragPreview, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture, onBlur, ...props }: InputProps & { inline?: boolean; onDragPreview?: (value: string) => void }) {
   const drag = useRef<{ pointerId: number; startX: number; startValue: number; originalValue: string; moved: boolean } | null>(null);
+  const dragContext = useContext(NumericDragContext);
+  const [dragValue, setDragValue] = useState<string | null>(null);
   const setNativeValue = (input: HTMLInputElement, value: string) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   };
 
-  return <Field label={label} className={className} reset={reset} inline={inline}><input type="number" {...props} onBlur={onBlur} onPointerDown={(event) => {
+  return <Field label={label} className={className} reset={reset} inline={inline}><input type="number" {...props} value={props.value === undefined ? undefined : dragValue ?? props.value} onBlur={onBlur} onPointerDown={(event) => {
     onPointerDown?.(event);
     if (event.defaultPrevented || event.button !== 0 || !event.isPrimary || event.currentTarget.disabled || event.currentTarget.readOnly) return;
     const input = event.currentTarget;
@@ -45,7 +54,18 @@ export function NumericInput({ label, className, reset, inline, onPointerDown, o
     const minimum = input.min === "" ? -Infinity : Number(input.min);
     const maximum = input.max === "" ? Infinity : Number(input.max);
     const next = Math.min(maximum, Math.max(minimum, current.startValue + steps * (Number.isFinite(step) && step > 0 ? step : 1)));
-    if (Number.isFinite(next)) setNativeValue(input, String(Number(next.toPrecision(15))));
+    if (Number.isFinite(next)) {
+      const value = String(Number(next.toPrecision(15)));
+      if (value === input.value) return;
+      setNativeValue(input, value);
+      if (dragContext) dragContext.preview(() => {
+        flushSync(() => {
+          if (props.value !== undefined) setDragValue(value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          onDragPreview?.(value);
+        });
+      });
+    }
   }} onPointerUp={(event) => {
     onPointerUp?.(event);
     const current = drag.current;
@@ -53,21 +73,30 @@ export function NumericInput({ label, className, reset, inline, onPointerDown, o
     drag.current = null;
     const input = event.currentTarget;
     if (input.hasPointerCapture(event.pointerId)) input.releasePointerCapture(event.pointerId);
+    dragContext?.clear();
     if (current.moved && input.value !== current.originalValue) {
+      const value = input.value;
+      input.value = current.originalValue;
+      setNativeValue(input, value);
+      setDragValue(null);
       input.dispatchEvent(new Event("input", { bubbles: true }));
       if (onBlur) input.blur();
-    }
+    } else setDragValue(null);
   }} onPointerCancel={(event) => {
     onPointerCancel?.(event);
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     drag.current = null;
+    dragContext?.clear();
+    setDragValue(null);
     setNativeValue(event.currentTarget, current.originalValue);
   }} onLostPointerCapture={(event) => {
     onLostPointerCapture?.(event);
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     drag.current = null;
+    dragContext?.clear();
+    setDragValue(null);
     setNativeValue(event.currentTarget, current.originalValue);
   }} /></Field>;
 }
