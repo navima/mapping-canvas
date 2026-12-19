@@ -35,12 +35,13 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height }: { 
   );
 }
 
-type Tool = "select" | "label" | "pan" | "measure";
+type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
   start: Point;
   objectId: string | null;
+  vertexIndex: number | null;
   origin: Point | null;
   cameraOrigin: CameraTransform | null;
   moved: boolean;
@@ -116,7 +117,10 @@ type CanvasViewportProps = {
   onSelect: (objectId: string | null) => void;
   onFocusLabel: (objectId: string) => void;
   onCreateLabel: (position: Point) => void;
+  onCreatePath: (kind: "road" | "river", points: Point[]) => void;
+  onCreateArea: (points: Point[]) => void;
   onMoveObject: (objectId: string, position: Point) => void;
+  onUpdateObjectPoints: (objectId: string, points: Point[]) => void;
   onCameraChange: (camera: CameraTransform) => void;
   onDropFiles?: (files: File[], position: Point) => void;
 };
@@ -132,7 +136,10 @@ export default function CanvasViewport({
   onSelect,
   onFocusLabel,
   onCreateLabel,
+  onCreatePath,
+  onCreateArea,
   onMoveObject,
+  onUpdateObjectPoints,
   onCameraChange,
   onDropFiles,
 }: CanvasViewportProps) {
@@ -142,6 +149,9 @@ export default function CanvasViewport({
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [pointerPosition, setPointerPosition] = useState<Point | null>(null);
+  const [draftGeometry, setDraftGeometry] = useState<{ kind: "road" | "river" | "region"; points: Point[]; cursor: Point } | null>(null);
+  const draftGeometryRef = useRef<typeof draftGeometry>(null);
+  const [vertexPreview, setVertexPreview] = useState<{ objectId: string; index: number; point: Point } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
@@ -180,7 +190,7 @@ export default function CanvasViewport({
   const renderObjects = document.layers.flatMap((layer) =>
     layer.visible
       ? document.objects
-          .filter((object) => (object.type === "label" || object.type === "image") && object.layerId === layer.id)
+          .filter((object) => object.layerId === layer.id)
           .sort((left, right) => left.zOrder - right.zOrder)
       : [],
   );
@@ -216,7 +226,7 @@ export default function CanvasViewport({
     for (const layer of [...document.layers].reverse()) {
       if (!layer.visible) continue;
       const layerObjects = document.objects
-        .filter((object) => (object.type === "label" || object.type === "image") && object.layerId === layer.id)
+        .filter((object) => object.layerId === layer.id)
         .sort((left, right) => right.zOrder - left.zOrder);
 
       for (const object of layerObjects) {
@@ -240,10 +250,75 @@ export default function CanvasViewport({
           const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle);
           const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
           if (localX >= 0 && localX <= object.width && localY >= 0 && localY <= object.height) return object;
+        } else if (object.type === "path" || object.type === "area") {
+          const angle = (-object.rotation * Math.PI) / 180;
+          const deltaX = position.x - object.position.x;
+          const deltaY = position.y - object.position.y;
+          const local = {
+            x: deltaX * Math.cos(angle) - deltaY * Math.sin(angle),
+            y: deltaX * Math.sin(angle) + deltaY * Math.cos(angle),
+          };
+          if (object.type === "area") {
+            let inside = false;
+            for (let index = 0, previous = object.points.length - 1; index < object.points.length; previous = index++) {
+              const a = object.points[index];
+              const b = object.points[previous];
+              if (((a.y > local.y) !== (b.y > local.y)) && (local.x < (b.x - a.x) * (local.y - a.y) / (b.y - a.y) + a.x)) inside = !inside;
+            }
+            if (inside) return object;
+          } else {
+            for (let index = 1; index < object.points.length; index += 1) {
+              const start = object.points[index - 1];
+              const end = object.points[index];
+              const dx = end.x - start.x;
+              const dy = end.y - start.y;
+              const lengthSquared = dx * dx + dy * dy;
+              const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((local.x - start.x) * dx + (local.y - start.y) * dy) / lengthSquared));
+              const nearest = { x: start.x + t * dx, y: start.y + t * dy };
+              if (Math.hypot(local.x - nearest.x, local.y - nearest.y) <= Math.max(object.strokeWidth / 2 + 4, 8 / camera.scale)) return object;
+            }
+          }
         }
       }
     }
     return null;
+  }
+
+  function findVertexAtPoint(position: Point) {
+    if (activeTool !== "select") return null;
+    for (const object of [...document.objects].reverse()) {
+      if (object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
+      const angle = (-object.rotation * Math.PI) / 180;
+      const deltaX = position.x - object.position.x;
+      const deltaY = position.y - object.position.y;
+      const local = {
+        x: deltaX * Math.cos(angle) - deltaY * Math.sin(angle),
+        y: deltaX * Math.sin(angle) + deltaY * Math.cos(angle),
+      };
+      for (let index = 0; index < object.points.length; index += 1) {
+        const point = object.points[index];
+        if (Math.hypot(local.x - point.x, local.y - point.y) <= 8 / camera.scale) return { object, index };
+      }
+    }
+    return null;
+  }
+
+  function updateDraftGeometry(kind: "road" | "river" | "region", point: Point, addPoint: boolean) {
+    const current = draftGeometryRef.current;
+    const deduplicate = (points: Point[]) => points.filter((candidate, index) => index === 0
+      || Math.hypot(candidate.x - points[index - 1].x, candidate.y - points[index - 1].y) > measurementEpsilon);
+    const next = !current || current.kind !== kind
+      ? { kind, points: addPoint ? [point] : [], cursor: point }
+      : addPoint
+        ? (() => {
+            const points = deduplicate([...current.points, point]);
+            if (kind === "region" && points.length > 1
+              && Math.hypot(points[points.length - 1].x - points[0].x, points[points.length - 1].y - points[0].y) <= measurementEpsilon) points.pop();
+            return { ...current, points, cursor: point };
+          })()
+        : { ...current, cursor: point };
+    draftGeometryRef.current = next;
+    setDraftGeometry(next);
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -288,15 +363,20 @@ export default function CanvasViewport({
       : [];
     const measurementStart = existingPoints[existingPoints.length - 1] ?? projectPosition;
     const hitObject = findObjectAtPoint(projectPosition);
+    const hitVertex = findVertexAtPoint(projectPosition);
     logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitObject?.id ?? null, (event.target as HTMLElement).tagName);
+    if (interactionTool === "road" || interactionTool === "river" || interactionTool === "region") {
+      updateDraftGeometry(interactionTool, projectPosition, false);
+    }
     interactionRef.current = {
       pointerId: event.pointerId,
       tool: interactionTool,
       start: screenPosition,
-      objectId: interactionTool === "select" ? hitObject?.id ?? null : null,
+      objectId: interactionTool === "select" ? hitVertex?.object.id ?? hitObject?.id ?? null : null,
+      vertexIndex: interactionTool === "select" ? hitVertex?.index ?? null : null,
       origin: interactionTool === "select" && hitObject && !hitObject.locked
         ? hitObject.position
-        : measurementMode ? measurementStart : null,
+        : measurementMode ? measurementStart : projectPosition,
       cameraOrigin: camera,
       moved: false,
       measurementMode,
@@ -311,7 +391,7 @@ export default function CanvasViewport({
         active: true,
       });
     }
-      if (interactionTool === "select" && hitObject) onSelect(hitObject.id);
+    if (interactionTool === "select") onSelect(hitVertex?.object.id ?? hitObject?.id ?? null);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -338,6 +418,9 @@ export default function CanvasViewport({
 
     const interaction = interactionRef.current;
     if (!interaction) {
+      if (activeTool === "road" || activeTool === "river" || activeTool === "region") {
+        updateDraftGeometry(activeTool, toProjectPosition(position), false);
+      }
       if (activeTool === "measure" && measurement?.active) {
         setMeasurement({ ...measurement, cursor: toProjectPosition(position) });
       }
@@ -348,6 +431,10 @@ export default function CanvasViewport({
       setMeasurement((current) => current ? { ...current, cursor: toProjectPosition(position) } : current);
       return;
     }
+    if (interaction.tool === "road" || interaction.tool === "river" || interaction.tool === "region") {
+      updateDraftGeometry(interaction.tool, toProjectPosition(position), false);
+      return;
+    }
     if (!interaction.moved && Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3) return;
     interaction.moved = true;
     if (interaction.tool === "pan" && interaction.cameraOrigin) {
@@ -356,6 +443,22 @@ export default function CanvasViewport({
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
       });
+    } else if (interaction.tool === "select" && interaction.objectId && interaction.vertexIndex !== null) {
+      const object = document.objects.find((item) => item.id === interaction.objectId);
+      if (object && (object.type === "path" || object.type === "area")) {
+        const angle = (-object.rotation * Math.PI) / 180;
+        const absolute = toProjectPosition(position);
+        const dx = absolute.x - object.position.x;
+        const dy = absolute.y - object.position.y;
+        setVertexPreview({
+          objectId: object.id,
+          index: interaction.vertexIndex,
+          point: {
+            x: dx * Math.cos(angle) - dy * Math.sin(angle),
+            y: dx * Math.sin(angle) + dy * Math.cos(angle),
+          },
+        });
+      }
     } else if (interaction.tool === "select" && interaction.objectId && interaction.origin) {
       setDragPreview({
         objectId: interaction.objectId,
@@ -414,6 +517,14 @@ export default function CanvasViewport({
       return;
     }
 
+    if (interaction.tool === "road" || interaction.tool === "river" || interaction.tool === "region") {
+      const point = toProjectPosition(position);
+      updateDraftGeometry(interaction.tool, point, true);
+      setIsPanning(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
     if (interaction.tool === "pan" && interaction.cameraOrigin && interaction.moved) {
       onCameraChange({
         ...interaction.cameraOrigin,
@@ -422,6 +533,12 @@ export default function CanvasViewport({
       });
     } else if (interaction.tool === "label" && !interaction.moved) {
       onCreateLabel(toProjectPosition(position));
+    } else if (interaction.tool === "select" && interaction.objectId && interaction.vertexIndex !== null && interaction.moved) {
+      const object = document.objects.find((item) => item.id === interaction.objectId);
+      if (object && (object.type === "path" || object.type === "area") && vertexPreview?.objectId === object.id) {
+        const points = object.points.map((point, index) => index === interaction.vertexIndex ? vertexPreview.point : point);
+        onUpdateObjectPoints(object.id, points);
+      }
     } else if (interaction.tool === "select" && interaction.objectId && interaction.origin && interaction.moved) {
       onMoveObject(interaction.objectId, {
         x: interaction.origin.x + (position.x - interaction.start.x) / (interaction.cameraOrigin?.scale ?? camera.scale),
@@ -432,6 +549,7 @@ export default function CanvasViewport({
     }
 
     setDragPreview(null);
+    setVertexPreview(null);
     setIsPanning(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
@@ -494,6 +612,22 @@ export default function CanvasViewport({
       onContextMenu={(event) => event.preventDefault()}
       onAuxClick={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
+        if (activeTool === "road" || activeTool === "river") {
+          event.preventDefault();
+          const draft = draftGeometryRef.current;
+          if (draft?.kind === activeTool && draft.points.length >= 2) onCreatePath(activeTool, draft.points);
+          draftGeometryRef.current = null;
+          setDraftGeometry(null);
+          return;
+        }
+        if (activeTool === "region") {
+          event.preventDefault();
+          const draft = draftGeometryRef.current;
+          if (draft?.kind === "region" && draft.points.length >= 3) onCreateArea(draft.points);
+          draftGeometryRef.current = null;
+          setDraftGeometry(null);
+          return;
+        }
         if (activeTool !== "select") return;
         const bounds = event.currentTarget.getBoundingClientRect();
         const screenPosition = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
@@ -521,6 +655,39 @@ export default function CanvasViewport({
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
                 return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} scale={camera.scale} />;
+              }
+              if (object.type === "path" || object.type === "area") {
+                const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
+                const points = object.points.map((point, index) => {
+                  const preview = vertexPreview?.objectId === object.id && vertexPreview.index === index ? vertexPreview.point : point;
+                  return [preview.x, preview.y];
+                }).flat();
+                const selected = selectedObjectId === object.id;
+                return (
+                  <Group key={object.id} x={position.x} y={position.y} rotation={object.rotation}>
+                    {object.type === "area" ? (
+                      <>
+                        <Line points={points} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} lineJoin="round" />
+                        {selected && <Line points={points} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                      </>
+                    ) : (
+                      <>
+                        <Line points={points} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} lineCap="round" lineJoin="round" />
+                        <Line points={points} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} lineCap="round" lineJoin="round" />
+                        {selected && <Line points={points} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                      </>
+                    )}
+                    {selected && object.points.map((point, index) => {
+                      const preview = vertexPreview?.objectId === object.id && vertexPreview.index === index ? vertexPreview.point : point;
+                      return (
+                        <Group key={`vertex-${index}`} x={preview.x} y={preview.y}>
+                          <Circle radius={6 / camera.scale} fill="#ffffff" stroke="#18211d" strokeWidth={2 / camera.scale} />
+                          <Circle radius={2 / camera.scale} fill="#789b50" />
+                        </Group>
+                      );
+                    })}
+                  </Group>
+                );
               }
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
@@ -608,6 +775,23 @@ export default function CanvasViewport({
                 </Group>
               );
               })}
+              {draftGeometry && (
+                <Group listening={false}>
+                  <Line
+                    points={[...draftGeometry.points, draftGeometry.cursor].flatMap((point) => [point.x, point.y])}
+                    closed={draftGeometry.kind === "region" && draftGeometry.points.length >= 3}
+                    fill={draftGeometry.kind === "region" ? "#a9c7aa88" : undefined}
+                    stroke={draftGeometry.kind === "river" ? "#5f86a6" : draftGeometry.kind === "road" ? "#ba6e3d" : "#47624d"}
+                    strokeWidth={(draftGeometry.kind === "river" ? 8 : draftGeometry.kind === "road" ? 3 : 2) / camera.scale}
+                    lineCap="round"
+                    lineJoin="round"
+                    dash={[6 / camera.scale, 4 / camera.scale]}
+                  />
+                  {draftGeometry.points.map((point, index) => (
+                    <Circle key={`draft-${index}`} x={point.x} y={point.y} radius={4 / camera.scale} fill="#ffffff" stroke="#18211d" strokeWidth={2 / camera.scale} />
+                  ))}
+                </Group>
+              )}
               {measurement && (
                 <Group listening={false}>
                   {measurementSegments.map((segment, index) => (
@@ -684,7 +868,7 @@ export default function CanvasViewport({
         <div className="canvas-welcome" aria-hidden="true">
           <span className="welcome-mark">+</span>
           <span>Your map starts here</span>
-          <span>Add labels or drop images · Select and move objects · Pan, zoom, and measure</span>
+          <span>Add labels, roads, rivers, and regions · Select and edit points · Pan, zoom, and measure</span>
         </div>
       )}
       <span className="canvas-coordinate" aria-label="Canvas coordinates">

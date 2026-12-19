@@ -66,6 +66,7 @@ const labelSchema = objectBaseSchema.extend({
 
 const areaSchema = objectBaseSchema.extend({
   type: z.literal("area"),
+  kind: z.enum(["region"]).optional().default("region"),
   points: z.array(pointSchema).min(3),
   fill: z.string(),
   outline: z.string(),
@@ -73,6 +74,7 @@ const areaSchema = objectBaseSchema.extend({
 
 const pathSchema = objectBaseSchema.extend({
   type: z.literal("path"),
+  kind: z.enum(["road", "river"]).optional().default("road"),
   points: z.array(pointSchema).min(2),
   stroke: z.string(),
   strokeWidth: z.number().positive().finite(),
@@ -216,6 +218,10 @@ const projectDocumentSchema = z.object({
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>;
 export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type ImageObject = z.infer<typeof imageSchema>;
+export type AreaObject = z.infer<typeof areaSchema>;
+export type PathObject = z.infer<typeof pathSchema>;
+export type PathKind = PathObject["kind"];
+export type AreaKind = AreaObject["kind"];
 export type ProjectAsset = z.infer<typeof assetSchema>;
 export type ProjectFont = z.infer<typeof fontSchema>;
 export type LabelArchetype = z.infer<typeof labelArchetypeSchema>;

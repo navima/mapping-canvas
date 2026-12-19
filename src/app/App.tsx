@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -11,7 +11,7 @@ import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
 
-type Tool = "select" | "label" | "pan" | "measure";
+type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
 
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
@@ -56,6 +56,8 @@ export default function App() {
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
   const selectedImage = selectedObject?.type === "image" ? selectedObject : null;
+  const selectedPath = selectedObject?.type === "path" ? selectedObject : null;
+  const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
   const objectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
     const objects = document.objects
@@ -137,6 +139,56 @@ export default function App() {
     };
     execute({ type: "object.add", object: label });
     setSelectedObjectId(label.id);
+  }
+
+  function createPath(kind: "road" | "river", absolutePoints: Point[]) {
+    const uniquePoints = absolutePoints.filter((point, index, points) => index === 0
+      || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) > 1);
+    if (uniquePoints.length > 1 && Math.hypot(uniquePoints[uniquePoints.length - 1].x - uniquePoints[0].x, uniquePoints[uniquePoints.length - 1].y - uniquePoints[0].y) <= 1) uniquePoints.pop();
+    if (uniquePoints.length < 2) return;
+    const layer = document.layers.find((item) => item.id === defaultLayers.current.label) ?? document.layers[document.layers.length - 1];
+    const topZOrder = document.objects.filter((object) => object.layerId === layer.id).reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    const origin = uniquePoints[0];
+    const path: CanvasObject = {
+      id: crypto.randomUUID(),
+      type: "path",
+      kind,
+      layerId: layer.id,
+      position: origin,
+      rotation: 0,
+      zOrder: topZOrder + 1,
+      styleOverrides: {},
+      points: uniquePoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y })),
+      stroke: kind === "river" ? "#5f86a6" : document.styles.path.stroke,
+      strokeWidth: kind === "river" ? 8 : document.styles.path.strokeWidth,
+    };
+    execute({ type: "object.add", object: path });
+    setSelectedObjectId(path.id);
+  }
+
+  function createRegion(absolutePoints: Point[]) {
+    const uniquePoints = absolutePoints.filter((point, index, points) => index === 0
+      || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) > 1);
+    if (uniquePoints.length > 1 && Math.hypot(uniquePoints[uniquePoints.length - 1].x - uniquePoints[0].x, uniquePoints[uniquePoints.length - 1].y - uniquePoints[0].y) <= 1) uniquePoints.pop();
+    if (uniquePoints.length < 3) return;
+    const layer = document.layers.find((item) => item.id === defaultLayers.current.label) ?? document.layers[document.layers.length - 1];
+    const topZOrder = document.objects.filter((object) => object.layerId === layer.id).reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    const origin = uniquePoints[0];
+    const area: CanvasObject = {
+      id: crypto.randomUUID(),
+      type: "area",
+      kind: "region",
+      layerId: layer.id,
+      position: origin,
+      rotation: 0,
+      zOrder: topZOrder + 1,
+      styleOverrides: {},
+      points: uniquePoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y })),
+      fill: document.styles.area.fill,
+      outline: document.styles.area.outline,
+    };
+    execute({ type: "object.add", object: area });
+    setSelectedObjectId(area.id);
   }
 
   async function trackImageOperation(operation: () => Promise<void>) {
@@ -567,6 +619,15 @@ export default function App() {
             <button className={`tool-button ${activeTool === "label" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("label")} title="Add label" aria-label="Add label" aria-pressed={activeTool === "label"}>
               <Type size={18} />
             </button>
+            <button className={`tool-button ${activeTool === "road" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("road")} title="Draw road" aria-label="Draw road" aria-pressed={activeTool === "road"}>
+              <Route size={18} />
+            </button>
+            <button className={`tool-button ${activeTool === "river" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("river")} title="Draw river" aria-label="Draw river" aria-pressed={activeTool === "river"}>
+              <Waves size={18} />
+            </button>
+            <button className={`tool-button ${activeTool === "region" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("region")} title="Draw region" aria-label="Draw region" aria-pressed={activeTool === "region"}>
+              <Shapes size={18} />
+            </button>
             <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
               <Hand size={18} />
             </button>
@@ -595,7 +656,10 @@ export default function App() {
             onSelect={setSelectedObjectId}
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
+            onCreatePath={createPath}
+            onCreateArea={createRegion}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
+            onUpdateObjectPoints={(objectId, points) => execute({ type: "object.update", objectId, updates: { points } })}
             onCameraChange={setCamera}
             onDropFiles={(files, position) => {
               const projectFile = files.find((file) => /\.maproj$/i.test(file.name));
@@ -751,6 +815,29 @@ export default function App() {
                 }} />
                 <button className="replace-image" type="button" onClick={() => replacementInputRef.current?.click()}><ImagePlus size={14} />Replace image</button>
                 <button className="delete-object" type="button" aria-label="Delete selected image" onClick={() => { execute({ type: "object.remove", objectId: selectedImage.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete image</button>
+              </div>
+            ) : selectedPath ? (
+              <div className="properties-form">
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input aria-label="Path position X" type="number" step="1" value={selectedPath.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { position: { ...selectedPath.position, x: Number(event.currentTarget.value) } } })} /></label>
+                  <label className="property-field"><span>Y</span><input aria-label="Path position Y" type="number" step="1" value={selectedPath.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { position: { ...selectedPath.position, y: Number(event.currentTarget.value) } } })} /></label>
+                </div>
+                <label className="property-field"><span>Type</span><select aria-label="Path kind" value={selectedPath.kind} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { kind: event.currentTarget.value as "road" | "river", stroke: event.currentTarget.value === "river" ? "#5f86a6" : document.styles.path.stroke, strokeWidth: event.currentTarget.value === "river" ? 8 : document.styles.path.strokeWidth } })}><option value="road">Road</option><option value="river">River</option></select></label>
+                <label className="property-field"><span>Color</span><input aria-label="Path color" type="color" value={selectedPath.stroke} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { stroke: event.currentTarget.value } })} /></label>
+                <label className="property-field"><span>Width</span><input aria-label="Path width" type="number" min="1" step="1" value={selectedPath.strokeWidth} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { strokeWidth: Math.max(1, Number(event.currentTarget.value)) } })} /></label>
+                <label className="property-field"><span>Rotation</span><input aria-label="Path rotation" type="number" step="1" value={selectedPath.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { rotation: Number(event.currentTarget.value) } })} /></label>
+                <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedPath.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete path</button>
+              </div>
+            ) : selectedArea ? (
+              <div className="properties-form">
+                <div className="property-row">
+                  <label className="property-field"><span>X</span><input aria-label="Region position X" type="number" step="1" value={selectedArea.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, x: Number(event.currentTarget.value) } } })} /></label>
+                  <label className="property-field"><span>Y</span><input aria-label="Region position Y" type="number" step="1" value={selectedArea.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, y: Number(event.currentTarget.value) } } })} /></label>
+                </div>
+                <label className="property-field"><span>Fill</span><input aria-label="Region fill" type="color" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} /></label>
+                <label className="property-field"><span>Outline</span><input aria-label="Region outline" type="color" value={selectedArea.outline} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { outline: event.currentTarget.value } })} /></label>
+                <label className="property-field"><span>Rotation</span><input aria-label="Region rotation" type="number" step="1" value={selectedArea.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { rotation: Number(event.currentTarget.value) } })} /></label>
+                <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedArea.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete region</button>
               </div>
             ) : !selectedObject ? (
               <div className="empty-properties">
