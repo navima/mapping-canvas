@@ -35,6 +35,8 @@ export default function App() {
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState(document.name);
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
+  const [focusRequest, setFocusRequest] = useState<{ objectId: string; requestId: number } | null>(null);
+  const focusRequestSequence = useRef(0);
   const [assetStore] = useState(() => new AssetStore());
   const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
   const [pendingImageOperations, setPendingImageOperations] = useState(0);
@@ -701,6 +703,7 @@ export default function App() {
             assetStore={assetStore}
             activeTool={activeTool}
             selectedObjectId={selectedObjectId}
+            focusRequest={focusRequest}
             draftText={textDraft}
             draftRotation={rotationDraft}
             draftSmoothness={smoothnessDraft}
@@ -779,6 +782,12 @@ export default function App() {
                             onClick={() => {
                               setActiveTool("select");
                               selectObject(object.id);
+                            }}
+                            onDoubleClick={() => {
+                              setActiveTool("select");
+                              selectObject(object.id);
+                              focusRequestSequence.current += 1;
+                              setFocusRequest({ objectId: object.id, requestId: focusRequestSequence.current });
                             }}
                           >
                             <ObjectTypeIcon type={object.type} />

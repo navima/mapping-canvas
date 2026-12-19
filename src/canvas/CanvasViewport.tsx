@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
+import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
 import { resolveLabelStyle, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
@@ -116,6 +117,7 @@ type CanvasViewportProps = {
   assetStore: AssetStore;
   activeTool: Tool;
   selectedObjectId: string | null;
+  focusRequest: { objectId: string; requestId: number } | null;
   draftText: { objectId: string; text: string } | null;
   draftRotation: { objectId: string; rotation: number } | null;
   draftSmoothness: { objectId: string; smoothness: number } | null;
@@ -137,6 +139,7 @@ export default function CanvasViewport({
   assetStore,
   activeTool,
   selectedObjectId,
+  focusRequest,
   draftText,
   draftRotation,
   draftSmoothness,
@@ -163,6 +166,8 @@ export default function CanvasViewport({
   const [leaderPreview, setLeaderPreview] = useState<{ objectId: string; point: Point } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const geometryRefs = useRef(new Map<string, KonvaLine>());
+  const objectRefs = useRef(new Map<string, KonvaGroup>());
+  const worldGroupRef = useRef<KonvaGroup | null>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
@@ -179,6 +184,17 @@ export default function CanvasViewport({
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!focusRequest || size.width <= 0 || size.height <= 0) return;
+    const objectNode = objectRefs.current.get(focusRequest.objectId);
+    const worldGroup = worldGroupRef.current;
+    if (!objectNode || !worldGroup) return;
+    const bounds = objectNode.getClientRect({ relativeTo: worldGroup });
+    const focusedCamera = centerCameraOnBounds(cameraRef.current, bounds, size);
+    cameraRef.current = focusedCamera;
+    onCameraChange(focusedCamera);
+  }, [focusRequest, onCameraChange, size]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -701,11 +717,11 @@ export default function CanvasViewport({
           onTap={(event) => logHitDetection("stage:tap", event, activeTool)}
         >
           <Layer>
-            <Group x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
+            <Group ref={worldGroupRef} x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
               {renderObjects.map((object) => {
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} scale={camera.scale} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} selected={selectedObjectId === object.id} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
@@ -716,7 +732,7 @@ export default function CanvasViewport({
                 const selected = selectedObjectId === object.id;
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
                 return (
-                  <Group key={object.id} x={position.x} y={position.y} rotation={object.rotation}>
+                  <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} stroke={object.outline} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
@@ -761,7 +777,7 @@ export default function CanvasViewport({
               );
 
               return (
-                <Group key={object.id}>
+                <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }}>
                   {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
                   <Group
                   id={`label-${object.id}`}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Group, Image as KonvaImage, Rect } from "react-konva";
+import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { ImageObject, Point } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 
@@ -9,9 +10,10 @@ type CanvasImageRendererProps = {
   position: Point;
   selected: boolean;
   scale: number;
+  onNodeChange: (node: KonvaGroup | null) => void;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, selected, scale }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, selected, scale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const blob = assetStore.get(object.assetId);
 
@@ -36,7 +38,7 @@ export default function CanvasImageRenderer({ object, assetStore, position, sele
   }, [blob, object.assetId]);
 
   return (
-    <Group x={position.x} y={position.y} rotation={object.rotation} listening={false}>
+    <Group ref={onNodeChange} x={position.x} y={position.y} rotation={object.rotation} listening={false}>
       {image && <KonvaImage image={image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect

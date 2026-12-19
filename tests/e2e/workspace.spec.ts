@@ -16,6 +16,31 @@ function canvasScale(page: Page) {
   });
 }
 
+function canvasFocus(page: Page) {
+  return page.evaluate(() => {
+    type Bounds = { x: number; y: number; width: number; height: number };
+    type WorldGroup = {
+      getChildren: () => Array<{ getClientRect: (options: { relativeTo: WorldGroup }) => Bounds }>;
+      scaleX: () => number;
+      scaleY: () => number;
+      x: () => number;
+      y: () => number;
+    };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => WorldGroup[] }> } }).Konva;
+    const world = konva.stages[0].find("Group")[0];
+    const object = world.getChildren()[0];
+    const bounds = object.getClientRect({ relativeTo: world });
+    const canvas = document.querySelector("[data-canvas-host]")!.getBoundingClientRect();
+    return {
+      scale: world.scaleX(),
+      centerX: bounds.x * world.scaleX() + world.x() + bounds.width * world.scaleX() / 2,
+      centerY: bounds.y * world.scaleY() + world.y() + bounds.height * world.scaleY() / 2,
+      viewportCenterX: canvas.width / 2,
+      viewportCenterY: canvas.height / 2,
+    };
+  });
+}
+
 test("supports undo, redo, and save keyboard shortcuts", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -46,6 +71,22 @@ test("canvas remains interactive to the right of the status bar", async ({ page 
   await page.getByRole("button", { name: "Add label" }).click();
   await canvas.click({ position: { x: statusBounds!.width + 30, y: canvasBounds!.height - 10 } });
   await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+});
+
+test("double-clicking an object in the list focuses it in the canvas", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 660, y: 420 } });
+  const objectRow = page.getByRole("button", { name: "New label, label, Labels" });
+  await expect(objectRow).toBeVisible();
+  await objectRow.dblclick();
+
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+  expect((await canvasFocus(page)).scale).toBe(1);
 });
 
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {

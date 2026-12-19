@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint } from "./camera";
 
 describe("canvas camera math", () => {
   it("keeps the cursor's project point fixed during wheel zoom", () => {
@@ -17,6 +17,16 @@ describe("canvas camera math", () => {
     const camera = pinchCameraAtPoint(projectAnchor, midpoint, 2);
 
     expect(screenToProject(midpoint, camera)).toEqual(projectAnchor);
+  });
+
+  it("centers object bounds in the viewport without changing zoom", () => {
+    const camera = { x: 30, y: -20, scale: 1.5 };
+    const bounds = { x: 100, y: 40, width: 80, height: 60 };
+    const viewport = { width: 800, height: 600 };
+    const centered = centerCameraOnBounds(camera, bounds, viewport);
+
+    expect(centered.scale).toBe(camera.scale);
+    expect(screenToProject({ x: viewport.width / 2, y: viewport.height / 2 }, centered)).toEqual({ x: 140, y: 70 });
   });
 
   it("clamps zoom to the supported camera range", () => {

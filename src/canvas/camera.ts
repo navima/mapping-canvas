@@ -35,6 +35,18 @@ export function screenToProject(position: Point, camera: CameraTransform): Point
   };
 }
 
+export function centerCameraOnBounds(
+  camera: CameraTransform,
+  bounds: { x: number; y: number; width: number; height: number },
+  viewport: { width: number; height: number },
+): CameraTransform {
+  return {
+    ...camera,
+    x: viewport.width / 2 - (bounds.x + bounds.width / 2) * camera.scale,
+    y: viewport.height / 2 - (bounds.y + bounds.height / 2) * camera.scale,
+  };
+}
+
 export function zoomCameraAtPoint(
   camera: CameraTransform,
   screenPoint: Point,
