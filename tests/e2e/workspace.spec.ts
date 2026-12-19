@@ -16,6 +16,20 @@ function canvasScale(page: Page) {
   });
 }
 
+test("canvas remains interactive to the right of the status bar", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const status = page.locator(".statusbar");
+  const canvasBounds = await canvas.boundingBox();
+  const statusBounds = await status.boundingBox();
+  expect(canvasBounds).not.toBeNull();
+  expect(statusBounds).not.toBeNull();
+  expect(canvasBounds!.y + canvasBounds!.height).toBeCloseTo(statusBounds!.y + statusBounds!.height);
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: statusBounds!.width + 30, y: canvasBounds!.height - 10 } });
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+});
+
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
