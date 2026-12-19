@@ -1320,6 +1320,58 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   expect(Buffer.compare(beforeDrop, afterDrop)).not.toBe(0);
 });
 
+test("preserves image ratio when scaling either dimension", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 100;
+    image.height = 60;
+    image.getContext("2d")!.fillRect(0, 0, image.width, image.height);
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 100, clientY: bounds.top + 100 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const width = page.getByRole("spinbutton", { name: "Image width" });
+  const height = page.getByRole("spinbutton", { name: "Image height" });
+  const lock = page.getByRole("button", { name: "Preserve image ratio" });
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  await width.fill("200");
+  await expect(height).toHaveValue("60");
+  await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await width.fill("100");
+  await expect(height).toHaveValue("30");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(width).toHaveValue("200");
+  await expect(height).toHaveValue("60");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(width).toHaveValue("100");
+  await expect(height).toHaveValue("30");
+  await height.fill("60");
+  await expect(width).toHaveValue("200");
+  const bounds = await width.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 12, bounds!.y + bounds!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 52, bounds!.y + bounds!.height / 2, { steps: 5 });
+  await expect(width).toHaveValue("210");
+  await expect(height).toHaveValue("63");
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(width).toHaveValue("200");
+  await expect(height).toHaveValue("60");
+  await lock.click();
+  await height.fill("40");
+  await expect(width).toHaveValue("200");
+});
+
 test("rotates images around their center and keeps them selectable", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -42,6 +42,7 @@ export default function App() {
   const focusRequestSequence = useRef(0);
   const [assetStore] = useState(() => new AssetStore());
   const [imageImportStatus, setImageImportStatus] = useState<string | null>(null);
+  const [preserveImageRatio, setPreserveImageRatio] = useState(false);
   const [pendingImageOperations, setPendingImageOperations] = useState(0);
   const [fontImportStatus, setFontImportStatus] = useState<string | null>(null);
   const [isImportingFont, setIsImportingFont] = useState(false);
@@ -63,6 +64,7 @@ export default function App() {
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
   const selectedImage = selectedObject?.type === "image" ? selectedObject : null;
+  const previewImage = numericPreview?.objects.find((object) => object.id === selectedImage?.id && object.type === "image");
   const selectedPath = selectedObject?.type === "path" ? selectedObject : null;
   const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
   const objectGroups = [...document.layers].reverse().map((layer) => {
@@ -542,6 +544,14 @@ export default function App() {
     if (!Number.isFinite(value)) return;
     if ((property === "width" || property === "height") && value <= 0) return;
     if (property === "opacity" && (value < 0 || value > 1)) return;
+    if (preserveImageRatio && (property === "width" || property === "height")) {
+      const image = document.objects.find((object) => object.id === imageId);
+      if (image?.type !== "image") return;
+      const otherValue = property === "width" ? value / image.width * image.height : value / image.height * image.width;
+      if (!Number.isFinite(otherValue) || otherValue <= 0) return;
+      execute({ type: "object.update", objectId: imageId, updates: property === "width" ? { width: value, height: otherValue } : { width: otherValue, height: value } });
+      return;
+    }
     execute({ type: "object.update", objectId: imageId, updates: { [property]: value } });
   }
 
@@ -866,9 +876,10 @@ export default function App() {
                   <NumericInput label="Y" aria-label="Image position Y" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} />
                 </div>
                 <SliderInput label="Rotation" aria-label="Image rotation" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedImage.id ? rotationDraft.rotation : selectedImage.rotation} onChange={(event) => setRotationDraft({ objectId: selectedImage.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} />
-                <div className="property-row">
-                  <NumericInput label="Width" aria-label="Image width" min="1" step="1" value={selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} />
-                  <NumericInput label="Height" aria-label="Image height" min="1" step="1" value={selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} />
+                <div className="property-row image-scale-row">
+                  <NumericInput label="Width" aria-label="Image width" min="1" step="1" value={previewImage?.type === "image" ? previewImage.width : selectedImage.width} onChange={(event) => updateImageProperty(selectedImage.id, "width", event.currentTarget.value)} />
+                  <NumericInput label="Height" aria-label="Image height" min="1" step="1" value={previewImage?.type === "image" ? previewImage.height : selectedImage.height} onChange={(event) => updateImageProperty(selectedImage.id, "height", event.currentTarget.value)} />
+                  <button className={`image-ratio-toggle${preserveImageRatio ? " is-active" : ""}`} type="button" title="Preserve image ratio" aria-label="Preserve image ratio" aria-pressed={preserveImageRatio} onClick={() => setPreserveImageRatio((current) => !current)}>{preserveImageRatio ? <Link2 size={15} /> : <Link2Off size={15} />}</button>
                 </div>
                 <SliderInput label="Opacity (%)" aria-label="Image opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} />
                 <span className="asset-type-note">Embedded WebP image</span>
