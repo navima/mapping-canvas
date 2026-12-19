@@ -41,6 +41,76 @@ function canvasFocus(page: Page) {
   });
 }
 
+test("mobile viewer opens and navigates a project without editing it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 700, y: 300 } });
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Open project", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add label" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save project" })).toBeHidden();
+  await page.getByLabel("Open project file").setInputFiles({ name: "map.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await expect(page.getByRole("status")).toContainText("Loaded map.maproj");
+  await expect(canvas).toHaveAttribute("aria-label", /New label/);
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await canvas.evaluate((host, { left, top }) => {
+    host.setPointerCapture = () => {};
+    host.hasPointerCapture = () => false;
+    const send = (type: string, pointerId: number, x: number, y: number, buttons: number) => host.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerId, pointerType: "touch", clientX: left + x, clientY: top + y, button: 0, buttons,
+    }));
+    send("pointerdown", 1, 150, 200, 1);
+    send("pointermove", 1, 200, 230, 1);
+    send("pointerup", 1, 200, 230, 0);
+  }, { left: bounds!.x, top: bounds!.y });
+  await expect.poll(async () => (await canvasFocus(page)).centerX).toBeCloseTo(bounds!.width / 2 + 50, 0);
+
+  await canvas.evaluate((host, { left, top }) => {
+    const send = (type: string, pointerId: number, x: number, buttons: number) => host.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerId, pointerType: "touch", clientX: left + x, clientY: top + 200, button: 0, buttons,
+    }));
+    send("pointerdown", 1, 100, 1);
+    send("pointerdown", 2, 200, 1);
+    send("pointermove", 2, 300, 1);
+    send("pointerup", 2, 300, 0);
+    send("pointerup", 1, 100, 0);
+  }, { left: bounds!.x, top: bounds!.y });
+  await expect.poll(() => canvasScale(page)).toBe(2);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Control+z");
+  await expect(canvas).toHaveAttribute("aria-label", /New label/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("keeps the viewer read-only in phone landscape", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Open project", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add label" })).toBeHidden();
+  await expect(page.locator("[data-canvas-host]")).toHaveClass(/is-pan-tool/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
+  await context.close();
+});
+
 test("supports undo, redo, and save keyboard shortcuts", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

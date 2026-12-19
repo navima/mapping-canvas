@@ -199,3 +199,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .project-settings-column { width: 250px; flex-basis: 250px; }
   .save-state { display: none; }
 }
+
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse) {
+  body { min-width: 0; }
+  .workspace { height: 100dvh; min-height: 0; }
+  .topbar { gap: 10px; padding: 0 12px; }
+  .brand > span:last-child { display: none; }
+  .project-title { min-width: 0; flex: 1; margin: 0; }
+  .mobile-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-action { width: 44px; height: 44px; }
+  .top-actions .top-action:not(:first-child), .tool-rail, .inspector, .project-settings-column { display: none; }
+  .canvas-column { width: 100%; }
+}

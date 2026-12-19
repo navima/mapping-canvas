@@ -5,7 +5,7 @@ import type { Line as KonvaLine } from "konva/lib/shapes/Line";
 import { resolveLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
@@ -128,6 +128,8 @@ type CanvasViewportProps = {
   camera: CameraTransform;
   assetStore: AssetStore;
   activeTool: Tool;
+  readOnly?: boolean;
+  fitRequest?: number;
   selectedObjectId: string | null;
   focusRequest: { objectId: string; requestId: number } | null;
   draftText: { objectId: string; text: string } | null;
@@ -150,6 +152,8 @@ export default function CanvasViewport({
   camera,
   assetStore,
   activeTool,
+  readOnly = false,
+  fitRequest,
   selectedObjectId,
   focusRequest,
   draftText,
@@ -184,6 +188,7 @@ export default function CanvasViewport({
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
   const cameraRef = useRef(camera);
+  const fittedRequestRef = useRef<number | null>(null);
   cameraRef.current = camera;
 
   useEffect(() => {
@@ -207,6 +212,32 @@ export default function CanvasViewport({
     cameraRef.current = focusedCamera;
     onCameraChange(focusedCamera);
   }, [focusRequest, onCameraChange, size]);
+
+  useEffect(() => {
+    if (fitRequest === undefined || fittedRequestRef.current === fitRequest || size.width <= 0 || size.height <= 0) return;
+    const worldGroup = worldGroupRef.current;
+    if (!worldGroup) return;
+    const bounds = document.objects.filter((object) => document.layers.some((layer) => layer.id === object.layerId && layer.visible)).flatMap((object) => {
+      if (object.type === "image") {
+        const angle = object.rotation * Math.PI / 180;
+        const width = Math.abs(object.width * Math.cos(angle)) + Math.abs(object.height * Math.sin(angle));
+        const height = Math.abs(object.width * Math.sin(angle)) + Math.abs(object.height * Math.cos(angle));
+        return [{ x: object.position.x + (object.width - width) / 2, y: object.position.y + (object.height - height) / 2, width, height }];
+      }
+      const node = objectRefs.current.get(object.id);
+      return node ? [node.getClientRect({ relativeTo: worldGroup })] : [];
+    });
+    fittedRequestRef.current = fitRequest;
+    if (!bounds.length) return;
+    const left = Math.min(...bounds.map((bound) => bound.x));
+    const top = Math.min(...bounds.map((bound) => bound.y));
+    const right = Math.max(...bounds.map((bound) => bound.x + bound.width));
+    const bottom = Math.max(...bounds.map((bound) => bound.y + bound.height));
+    const scale = Math.max(minimumCameraScale, Math.min(1, (size.width - 40) / Math.max(1, right - left), (size.height - 40) / Math.max(1, bottom - top)));
+    const fittedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, { x: left, y: top, width: right - left, height: bottom - top }, size);
+    cameraRef.current = fittedCamera;
+    onCameraChange(fittedCamera);
+  }, [document, fitRequest, onCameraChange, size]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -353,6 +384,7 @@ export default function CanvasViewport({
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (readOnly && event.pointerType === "mouse" && event.button === 1) return;
     const rightButtonPan = event.pointerType === "mouse" && event.button === 2;
     const middleButtonMeasure = event.pointerType === "mouse" && event.button === 1;
     if (event.pointerType === "mouse" && event.button !== 0 && !rightButtonPan && !middleButtonMeasure) return;
@@ -960,7 +992,7 @@ export default function CanvasViewport({
         </Stage>
       )}
       {isFileDragOver && (
-        <div className="file-drop-overlay" aria-hidden="true">Drop project, image, or font</div>
+        <div className="file-drop-overlay" aria-hidden="true">{readOnly ? "Drop project" : "Drop project, image, or font"}</div>
       )}
       <div className="canvas-distance-scale" aria-label={distanceScale ? `Distance scale: ${formatDistanceScale(distanceScale.meters)}` : "Distance scale not set"}>
         {distanceScale ? (
@@ -974,9 +1006,11 @@ export default function CanvasViewport({
       </div>
       {document.objects.length === 0 && (
         <div className="canvas-welcome" aria-hidden="true">
-          <span className="welcome-mark">+</span>
-          <span>Your map starts here</span>
-          <span>Add labels, roads, rivers, and regions · Select and edit points · Pan, zoom, and measure</span>
+          {readOnly ? <span>No map content</span> : <>
+            <span className="welcome-mark">+</span>
+            <span>Your map starts here</span>
+            <span>Add labels, roads, rivers, and regions · Select and edit points · Pan, zoom, and measure</span>
+          </>}
         </div>
       )}
       <span className="canvas-coordinate" aria-label="Canvas coordinates">

@@ -13,6 +13,7 @@ import { readProjectArchive, writeProjectArchive } from "../project-file/archive
 import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
 type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
+const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
@@ -27,6 +28,7 @@ function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
 
 export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
+  const [isMobileView, setIsMobileView] = useState(() => window.matchMedia(mobileViewQuery).matches);
   const { document } = state;
   const [numericPreview, setNumericPreview] = useState<typeof document | null>(null);
   const isNumericPreview = useRef(false);
@@ -38,6 +40,7 @@ export default function App() {
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState(document.name);
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
+  const [fitRequest, setFitRequest] = useState(0);
   const [focusRequest, setFocusRequest] = useState<{ objectId: string; requestId: number } | null>(null);
   const focusRequestSequence = useRef(0);
   const [assetStore] = useState(() => new AssetStore());
@@ -87,6 +90,13 @@ export default function App() {
   }, [document]);
 
   useEffect(() => {
+    const query = window.matchMedia(mobileViewQuery);
+    const update = () => setIsMobileView(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     if (!isRenamingProject) return;
     projectNameInputRef.current?.focus();
     projectNameInputRef.current?.select();
@@ -94,6 +104,7 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isMobileView) return;
       const target = event.target;
       const isEditable = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
       const modifier = event.ctrlKey || event.metaKey;
@@ -123,7 +134,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedObjectId]);
+  }, [isMobileView, selectedObjectId]);
 
   useEffect(() => {
     if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
@@ -278,6 +289,7 @@ export default function App() {
       setTextDraft(null);
       setRotationDraft(null);
       setCamera({ x: 0, y: 0, scale: 1 });
+      setFitRequest((request) => request + 1);
       setImageImportStatus(`Loaded ${file.name}`);
       setFontImportStatus(null);
     } catch (error) {
@@ -636,7 +648,7 @@ export default function App() {
         </a>
         <div className="project-title">
           <span className="project-dot" />
-          {isRenamingProject ? <input
+          {isMobileView ? <span className="mobile-project-name">{document.name}</span> : isRenamingProject ? <input
             ref={projectNameInputRef}
             className="project-name-input"
             aria-label="Project name"
@@ -713,15 +725,18 @@ export default function App() {
 
         <section className="canvas-column" aria-label="Editor">
           <CanvasViewport
-            document={numericPreview ?? document}
+            key={isMobileView ? "viewer" : "editor"}
+            document={isMobileView ? document : numericPreview ?? document}
             camera={camera}
             assetStore={assetStore}
-            activeTool={activeTool}
-            selectedObjectId={selectedObjectId}
-            focusRequest={focusRequest}
-            draftText={textDraft}
-            draftRotation={rotationDraft}
-            draftSmoothness={smoothnessDraft}
+            activeTool={isMobileView ? "pan" : activeTool}
+            readOnly={isMobileView}
+            fitRequest={isMobileView ? fitRequest : undefined}
+            selectedObjectId={isMobileView ? null : selectedObjectId}
+            focusRequest={isMobileView ? null : focusRequest}
+            draftText={isMobileView ? null : textDraft}
+            draftRotation={isMobileView ? null : rotationDraft}
+            draftSmoothness={isMobileView ? null : smoothnessDraft}
             onSelect={selectObject}
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
@@ -737,6 +752,7 @@ export default function App() {
                 void loadProject(projectFile);
                 return;
               }
+              if (isMobileView) return;
               const fontFiles = files.filter((file) => /\.(woff2?|ttf|otf)$/i.test(file.name));
               const imageFiles = files.filter(isSupportedImageFile);
               if (imageFiles.length > 0 || fontFiles.length === 0) void trackImageOperation(() => importDroppedImages(files, position));
