@@ -16,6 +16,11 @@ function canvasScale(page: Page) {
   });
 }
 
+async function expectObjectCount(page: Page, count: number) {
+  await expect(page.getByRole("region", { name: "Objects" }).locator(".count-badge")).toHaveText(String(count));
+  await expect(page.locator(".layers-section .count-badge")).toHaveText("2");
+}
+
 function canvasFocus(page: Page) {
   return page.evaluate(() => {
     type Bounds = { x: number; y: number; width: number; height: number };
@@ -533,10 +538,10 @@ test("edits shared property widgets and resets inherited values", async ({ page 
 
 test("inherits label archetypes, resets overrides, and saves project settings", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Project settings", exact: true }).click();
+  await page.getByRole("button", { name: "Open project settings" }).click();
   await expect(page.getByRole("spinbutton", { name: "Default label font size" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Project settings", exact: true }).click();
-  await page.getByRole("button", { name: "Label archetypes" }).click();
+  await page.getByRole("button", { name: "Close project settings" }).first().click();
+  await page.getByRole("button", { name: "Open label archetypes" }).click();
   const defaultSize = page.getByRole("spinbutton", { name: "Default label font size" });
   await defaultSize.fill("20");
   await defaultSize.blur();
@@ -551,9 +556,9 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await expect(labelSize).toHaveValue("22");
 
   await expect(page.getByRole("complementary", { name: "Label archetypes" })).toHaveCount(1);
-  await page.getByRole("button", { name: "Close label archetypes" }).click();
+  await page.getByRole("button", { name: "Close label archetypes" }).first().click();
   await expect(page.getByRole("complementary", { name: "Label archetypes" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Label archetypes" }).click();
+  await page.getByRole("button", { name: "Open label archetypes" }).click();
   await page.getByRole("button", { name: "Add label archetype" }).click();
   await expect(page.getByRole("combobox", { name: "Archetype 1 parent archetype" }).locator("option:checked")).toHaveText("Project default");
   await page.getByRole("spinbutton", { name: "Archetype 1 font size" }).fill("28");
@@ -643,7 +648,7 @@ test("saves and reopens a self-contained project file", async ({ page }) => {
   expect(projectPath).not.toBeNull();
 
   await page.getByRole("button", { name: "Delete selected object" }).click();
-  await expect(page.getByText("0 objects")).toBeVisible();
+  await expectObjectCount(page, 0);
   await page.getByLabel("Open project file").setInputFiles({
     name: download.suggestedFilename(),
     mimeType: "application/zip",
@@ -656,7 +661,7 @@ test("saves and reopens a self-contained project file", async ({ page }) => {
 
   await page.getByRole("button", { name: "Harbor, label, Labels" }).click();
   await page.getByRole("button", { name: "Delete selected object" }).click();
-  await expect(page.getByText("0 objects")).toBeVisible();
+  await expectObjectCount(page, 0);
   await canvas.evaluate((element, bytes) => {
     const transfer = new DataTransfer();
     transfer.items.add(new File([new Uint8Array(bytes)], "Dropped.MAPROJ", { type: "application/zip" }));
@@ -668,7 +673,7 @@ test("saves and reopens a self-contained project file", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
   await expect(page.getByRole("status")).toContainText("Loaded Dropped.MAPROJ");
-  await expect(page.getByText("1 object", { exact: false })).toBeVisible();
+  await expectObjectCount(page, 1);
 
   await canvas.evaluate((element) => {
     const transfer = new DataTransfer();
@@ -992,9 +997,9 @@ test("creates and edits a label with undo and redo", async ({ page }) => {
   await expect(zOrder).toHaveValue("3");
 
   await page.keyboard.press("Delete");
-  await expect(page.getByText("0 objects | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 0);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 1);
 });
 
 test("selects either label when multiple labels are on the canvas", async ({ page }) => {
@@ -1026,7 +1031,7 @@ test("adds and selects labels when their hit boxes overlap", async ({ page }) =>
   await page.getByRole("button", { name: "Add label" }).click();
   await canvasHost.click({ position: { x: 180, y: 140 } });
   await canvasHost.click({ position: { x: 185, y: 145 } });
-  await expect(page.getByText("2 objects | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 2);
 
   await page.getByRole("button", { name: "Select", exact: true }).click();
   const positionX = page.getByRole("spinbutton", { name: "Position X" });
@@ -1641,7 +1646,7 @@ test("shows image processing until imports and replacements finish or fail", asy
   await page.getByLabel("Choose replacement image").setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from(pngBytes) });
   await expect.poll(gateCount).toBe(3);
   await release(1);
-  await expect(page.getByText("2 objects | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 2);
   await expect(status).toHaveText("Processing images...");
   await expect(progress).toBeVisible();
   await release(2);
@@ -1666,7 +1671,7 @@ test("object outliner scrolls with a thin scrollbar when full", async ({ page })
   }
 
   const objectList = page.locator(".object-groups");
-  await expect(page.getByText("12 objects | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 12);
   const scrollbar = await objectList.evaluate((element) => ({
     overflows: element.scrollHeight > element.clientHeight,
     color: getComputedStyle(element).scrollbarColor,
@@ -1717,7 +1722,7 @@ test("right-button drag pans while Add Label remains active", async ({ page }) =
   await page.mouse.up({ button: "right" });
 
   await expect(addLabel).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("1 object | 2 layers")).toBeVisible();
+  await expectObjectCount(page, 1);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 250, y: 185 } });
   await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("180");
@@ -1747,12 +1752,15 @@ test("keeps label selection close to the background", async ({ page }) => {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Rectangle[] }> } }).Konva;
     const outline = konva.stages[0].find("Rect").find((shape) => shape.stroke() === "#789b50");
     const background = outline?.getParent().find("Rect").find((shape) => shape.fillPatternImage());
-    if (!outline || !background) return null;
+    const edges = outline?.getParent().find("Rect").filter((shape) => shape.stroke() === "#9e784b");
+    if (!outline || !background || !edges || edges.length !== 2) return null;
     const scale = outline.getAbsoluteScale().x;
+    const left = Math.min(...edges.map((edge) => edge.x()));
+    const right = Math.max(...edges.map((edge) => edge.x() + edge.width()));
     const margins = [
-      (background.x() - outline.x()) * scale,
+      (left - outline.x()) * scale,
       (background.y() - outline.y()) * scale,
-      (outline.x() + outline.width() - background.x() - background.width()) * scale,
+      (outline.x() + outline.width() - right) * scale,
       (outline.y() + outline.height() - background.y() - background.height()) * scale,
     ].map((value) => Number(value.toFixed(5)));
     return { scale, margins };
@@ -1932,7 +1940,7 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
 test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
-  const settingsButton = page.getByRole("button", { name: "Project settings", exact: true });
+  const settingsButton = page.locator(".top-actions").getByRole("button", { name: /^(Open|Close) project settings$/ });
   await expect(settingsButton).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("heading", { name: "Project Settings" })).toBeHidden();
   await settingsButton.click();
@@ -1943,7 +1951,7 @@ test("edits project scale and measures from tool clicks and middle-button drags"
   await scaleInput.fill("2.5");
   await scaleInput.press("Enter");
   await expect(page.getByText("1 unit = 2.50 m")).toBeVisible();
-  await page.getByRole("button", { name: "Close project settings" }).click();
+  await settingsButton.click();
   await expect(page.getByRole("heading", { name: "Project Settings" })).toBeHidden();
   await settingsButton.click();
   await expect(page.getByRole("heading", { name: "Project Settings" })).toBeVisible();
@@ -1995,7 +2003,7 @@ test("measurement remains visible against contrasting backgrounds", async ({ pag
   await page.mouse.move(bounds!.x + 250, bounds!.y + 200);
   await expect(canvas).toHaveAttribute("aria-label", /measurement: 100\.0 canvas units/);
 
-  const visiblePixels = await canvas.locator("canvas").first().evaluate((element) => {
+  const visiblePixels = () => canvas.locator("canvas").first().evaluate((element) => {
     const source = element as HTMLCanvasElement;
     const backgrounds = ["#477562", "#ffffff", "#000000"];
     const regions = [
@@ -2026,9 +2034,7 @@ test("measurement remains visible against contrasting backgrounds", async ({ pag
       });
     });
   });
-  for (const regions of visiblePixels) {
-    for (const count of regions) expect(count).toBeGreaterThan(10);
-  }
+  await expect.poll(async () => Math.min(...(await visiblePixels()).flat())).toBeGreaterThan(10);
 });
 
 test("renders bundled cursive and sci-fi label fonts", async ({ page }) => {
