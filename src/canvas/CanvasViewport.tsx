@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
-import { resolveLabelStyle, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
+import { resolveLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
@@ -12,7 +12,16 @@ import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition,
 
 const measurementEpsilon = 1;
 
-function LabelBackgroundPattern({ background, assetStore, x, width, height }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number }) {
+function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSize: number, background: LabelBackground | null) {
+  const backgroundX = -10 + getLabelAnchorOffset(alignment, 20);
+  const backgroundWidth = colliderWidth - 20;
+  const edgeWidth = background?.type === "builtin" ? 5 * fontSize / 18 : 0;
+  const hitX = Math.min(-10, backgroundX - edgeWidth);
+  const hitWidth = Math.max(-10 + colliderWidth, backgroundX + backgroundWidth + edgeWidth) - hitX;
+  return { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth };
+}
+
+function LabelBackgroundPattern({ background, assetStore, x, width, height, fontSize }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number; fontSize: number }) {
   const blob = background.type === "asset" ? assetStore.get(background.assetId) : undefined;
   const [loaded, setLoaded] = useState<{ source: Blob | string; image: HTMLImageElement } | null>(null);
   const source = background.type === "builtin" ? papyrus : blob;
@@ -28,11 +37,14 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height }: { 
 
   const image = loaded && loaded.source === source ? loaded.image : null;
   if (!image) return null;
+  const patternScale = fontSize / 18;
+  const edgeWidth = 5 * patternScale;
+  const edgeOverlap = background.type === "builtin" ? edgeWidth / 2 : 0;
   return (
     <Group listening={false}>
-      <Rect x={x} y={-5} width={width} height={height} fillPatternImage={image} fillPatternRepeat="repeat" imageSmoothingEnabled />
-      {background.type === "builtin" && [x, x + width - 5].map((edge) => (
-        <Rect key={edge} x={edge} y={-5} width={5} height={height} cornerRadius={2} stroke="#9e784b" strokeWidth={0.5} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: 5, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
+      <Rect x={x - edgeOverlap} y={-5} width={width + 2 * edgeOverlap} height={height} fillPatternImage={image} fillPatternRepeat="repeat" fillPatternScaleX={patternScale} fillPatternScaleY={patternScale} imageSmoothingEnabled />
+      {background.type === "builtin" && [x - edgeWidth, x + width].map((edge) => (
+        <Rect key={edge} x={edge} y={-5} width={edgeWidth} height={height} cornerRadius={2 * patternScale} stroke="#9e784b" strokeWidth={0.5 * patternScale} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: edgeWidth, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
       ))}
     </Group>
   );
@@ -268,6 +280,7 @@ export default function CanvasViewport({
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
           const style = resolveLabelStyle(document, object);
           const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
+          const { hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
           const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
           const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
           const angle = (-rotation * Math.PI) / 180;
@@ -275,7 +288,7 @@ export default function CanvasViewport({
           const deltaY = position.y - labelPosition.y;
           const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + anchorOffset;
           const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
-          if (localX >= -10 && localX <= collider.width - 10 && localY >= -5 && localY <= collider.height - 5) return object;
+          if (localX >= hitX && localX <= hitX + hitWidth && localY >= -5 && localY <= collider.height - 5) return object;
         } else if (object.type === "image") {
           const angle = (-object.rotation * Math.PI) / 180;
           const deltaX = position.x - object.position.x;
@@ -762,6 +775,7 @@ export default function CanvasViewport({
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
               const style = resolveLabelStyle(document, object);
               const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
+              const { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
               const selected = selectedObjectId === object.id;
               const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
@@ -788,26 +802,26 @@ export default function CanvasViewport({
                 >
                   <Rect
                     id={`label-hit-${object.id}`}
-                    x={-10}
+                    x={hitX}
                     y={-5}
-                    width={collider.width}
+                    width={hitWidth}
                     height={collider.height}
                     fill="#ffffff"
                     opacity={0}
                     hitFunc={(context, shape) => {
                       context.beginPath();
-                      context.rect(0, 0, collider.width, collider.height);
+                      context.rect(0, 0, hitWidth, collider.height);
                       context.closePath();
                       context.fillStrokeShape(shape);
                     }}
                     cornerRadius={2}
                   />
-                  {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={-10 + getLabelAnchorOffset(style.alignment, 20)} width={collider.width - 20} height={getLabelBackgroundHeight(text, style.fontSize)} />}
+                  {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={backgroundX} width={backgroundWidth} height={getLabelBackgroundHeight(text, style.fontSize)} fontSize={style.fontSize} />}
                   {selected && (
                     <Rect
-                      x={-10 + getLabelAnchorOffset(style.alignment, 20) - 2 / camera.scale}
+                      x={backgroundX - edgeWidth - 2 / camera.scale}
                       y={-5 - 2 / camera.scale}
-                      width={collider.width - 20 + 4 / camera.scale}
+                      width={backgroundWidth + 2 * edgeWidth + 4 / camera.scale}
                       height={getLabelBackgroundHeight(text, style.fontSize) + 4 / camera.scale}
                       fillEnabled={false}
                       stroke="#789b50"

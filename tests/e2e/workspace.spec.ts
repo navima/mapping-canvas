@@ -211,7 +211,7 @@ test("fits label backgrounds to text across alignments", async ({ page }) => {
   for (const [alignment, offset] of [["Left", 0], ["Center", 10], ["Right", 20]] as const) {
     await page.getByRole("button", { name: `${alignment} justification` }).click();
     const inside = Math.floor(220 + textWidth + offset + 4);
-    const outside = Math.ceil(220 + textWidth + offset + 15);
+    const outside = Math.ceil(220 + textWidth + offset + 25);
     const pixels = () => scene.evaluate((element, positions) => {
       const context = (element as HTMLCanvasElement).getContext("2d")!;
       return positions.map((x) => Array.from(context.getImageData(x, 167, 1, 1).data));
@@ -222,6 +222,39 @@ test("fits label backgrounds to text across alignments", async ({ page }) => {
     expect((await pixels())[1]).toEqual(before[1]);
     await background.selectOption({ label: "None" });
   }
+});
+
+test("keeps scaled papyrus ends outside the text and selectable", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.evaluate(() => document.fonts.ready);
+  const fontSize = page.getByRole("spinbutton", { name: "Font size" });
+  await fontSize.fill("72");
+  await fontSize.blur();
+  const textWidth = await page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.font = '72px "DM Sans"';
+    return context.measureText("New label").width;
+  });
+  const scene = canvas.locator("canvas").first();
+  const pixels = () => scene.evaluate((element, positions) => {
+    const context = (element as HTMLCanvasElement).getContext("2d")!;
+    return positions.map((x) => Array.from(context.getImageData(x, 206, 1, 1).data));
+  }, [200, Math.round(220 + textWidth + 20)]);
+  const before = await pixels();
+  await page.getByRole("combobox", { name: "Label background" }).selectOption({ label: "Papyrus scroll" });
+  await expect.poll(async () => (await pixels()).every((pixel, index) => pixel[3] > 200 && pixel[3] !== before[index][3])).toBe(true);
+  const cornerAlphas = await scene.evaluate((element, positions) => {
+    const context = (element as HTMLCanvasElement).getContext("2d")!;
+    return positions.map((x) => context.getImageData(x, 165, 1, 1).data[3]);
+  }, [207, Math.round(220 + textWidth + 13)]);
+  expect(cornerAlphas).toEqual([255, 255]);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 100, y: 100 } });
+  await canvas.click({ position: { x: 200, y: 206 } });
+  await expect(fontSize).toHaveValue("72");
 });
 
 test("shows pointer coordinates on the canvas only", async ({ page }) => {
