@@ -22,6 +22,7 @@ describe("project document foundation", () => {
   it("stores a default canvas background and applies canvas updates", () => {
     const project = createProject();
     expect(project.canvas.background).toBe("#252525");
+    expect(project.styles.label.color).toBe("#e8eee8");
 
     const legacy = parseProjectDocument({ ...project, canvas: undefined });
     expect(legacy.canvas.background).toBe("#e9eaec");
