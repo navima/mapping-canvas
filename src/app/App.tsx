@@ -53,6 +53,7 @@ export default function App() {
   const fontImportingRef = useRef(false);
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
+  const saveProjectRef = useRef<() => Promise<void>>(async () => {});
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
@@ -86,11 +87,26 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Delete") return;
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
-      if (!selectedObjectId) return;
+      const isEditable = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
+      const modifier = event.ctrlKey || event.metaKey;
 
+      if (modifier) {
+        const key = event.key.toLowerCase();
+        if (key === "s") {
+          event.preventDefault();
+          void saveProjectRef.current();
+          return;
+        }
+        if (!isEditable && (key === "z" || key === "y")) {
+          event.preventDefault();
+          if (key === "y" || event.shiftKey) dispatch({ type: "redo" });
+          else dispatch({ type: "undo" });
+          return;
+        }
+      }
+
+      if (event.key !== "Delete" || isEditable || !selectedObjectId) return;
       event.preventDefault();
       dispatch({ type: "execute", command: { type: "object.remove", objectId: selectedObjectId } });
       setSelectedObjectId(null);
@@ -226,6 +242,7 @@ export default function App() {
       setImageImportStatus(error instanceof Error ? error.message : "Unable to save project");
     }
   }
+  saveProjectRef.current = saveProject;
 
   async function loadProject(file: File) {
     if (isLoadingProject || pendingImageOperations > 0 || isImportingFont) return;

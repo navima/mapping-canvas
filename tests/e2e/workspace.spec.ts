@@ -16,6 +16,24 @@ function canvasScale(page: Page) {
   });
 }
 
+test("supports undo, redo, and save keyboard shortcuts", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("New label");
+  await page.keyboard.press("Control+z");
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+  await page.keyboard.press("Control+y");
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("New label");
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.keyboard.press("Control+s");
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.maproj$/);
+});
+
 test("canvas remains interactive to the right of the status bar", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
