@@ -11,6 +11,7 @@ import { nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
+const measurementScreenEpsilon = 15;
 
 function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSize: number, background: LabelBackground | null) {
   const backgroundX = -10 + getLabelAnchorOffset(alignment, 20);
@@ -569,9 +570,9 @@ export default function CanvasViewport({
 
     if (interaction.measurementMode && interaction.origin) {
       const end = toProjectPosition(position);
-      const canvasDistance = Math.hypot(end.x - interaction.origin.x, end.y - interaction.origin.y);
+      const screenDistance = Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y);
       if (interaction.measurementMode === "middle") {
-        setMeasurement(canvasDistance < measurementEpsilon ? null : {
+        setMeasurement(screenDistance < measurementScreenEpsilon ? null : {
           points: [interaction.origin, end],
           cursor: end,
           active: false,
@@ -946,20 +947,28 @@ export default function CanvasViewport({
                     </Group>
                   ))}
                   {measurementSegments.map((segment, index) => (
-                    <Text
+                    <Group
                       key={`measurement-distance-${index}`}
-                      x={(segment.start.x + segment.end.x) / 2 - 80 / camera.scale}
-                      y={(segment.start.y + segment.end.y) / 2 - 22 / camera.scale}
-                      width={160 / camera.scale}
-                      text={formatDistance(getSegmentDistance(segment))}
-                      fontSize={12 / camera.scale}
-                      fontFamily="DM Mono"
-                      fill="#18211d"
-                      stroke="#ffffff"
-                      strokeWidth={4 / camera.scale}
-                      fillAfterStrokeEnabled
-                      align="center"
-                    />
+                      x={(segment.start.x + segment.end.x) / 2}
+                      y={(segment.start.y + segment.end.y) / 2}
+                      scaleX={1 / camera.scale}
+                      scaleY={1 / camera.scale}
+                      listening={false}
+                    >
+                      <Text
+                        x={-80}
+                        y={-22}
+                        width={160}
+                        text={formatDistance(getSegmentDistance(segment))}
+                        fontSize={12}
+                        fontFamily="DM Mono"
+                        fill="#18211d"
+                        stroke="#ffffff"
+                        strokeWidth={4}
+                        fillAfterStrokeEnabled
+                        align="center"
+                      />
+                    </Group>
                   ))}
                   {measurement.points.map((point, index) => (
                     <Group key={`measurement-point-${index}`} x={point.x} y={point.y}>
@@ -974,17 +983,25 @@ export default function CanvasViewport({
                     </Group>
                   )}
                   {measurementEnd && (
-                    <Text
-                      x={measurementEnd.x + 10 / camera.scale}
-                      y={measurementEnd.y + 10 / camera.scale}
-                      text={`Total: ${measurementTotal}`}
-                      fontSize={12 / camera.scale}
-                      fontFamily="DM Mono"
-                      fill="#18211d"
-                      stroke="#ffffff"
-                      strokeWidth={4 / camera.scale}
-                      fillAfterStrokeEnabled
-                    />
+                    <Group
+                      x={measurementEnd.x}
+                      y={measurementEnd.y}
+                      scaleX={1 / camera.scale}
+                      scaleY={1 / camera.scale}
+                      listening={false}
+                    >
+                      <Text
+                        x={10}
+                        y={10}
+                        text={`Total: ${measurementTotal}`}
+                        fontSize={12}
+                        fontFamily="DM Mono"
+                        fill="#18211d"
+                        stroke="#ffffff"
+                        strokeWidth={4}
+                        fillAfterStrokeEnabled
+                      />
+                    </Group>
                   )}
                 </Group>
               )}

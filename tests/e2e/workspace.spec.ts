@@ -2018,6 +2018,18 @@ test("edits project scale and measures from tool clicks and middle-button drags"
   await page.mouse.move(bounds!.x + 200, bounds!.y + 300);
   await page.mouse.up({ button: "middle" });
   await expect(canvas).toHaveAttribute("aria-label", /measurement: 250\.00 m/);
+
+  await page.mouse.move(bounds!.x + 400, bounds!.y + 300);
+  for (let index = 0; index < 12; index++) await page.mouse.wheel(0, -250);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(bounds!.x + 420, bounds!.y + 300);
+  await page.mouse.up({ button: "middle" });
+  await expect(canvas).toHaveAttribute("aria-label", /measurement: 2\.49 m/);
+
+  await page.mouse.move(bounds!.x + 420, bounds!.y + 300);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.up({ button: "middle" });
+  await expect(canvas).not.toHaveAttribute("aria-label", /measurement:/);
 });
 
 test("measurement remains visible against contrasting backgrounds", async ({ page }) => {

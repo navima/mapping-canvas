@@ -30,7 +30,7 @@ describe("canvas camera math", () => {
   });
 
   it("clamps zoom to the supported camera range", () => {
-    expect(zoomCameraAtPoint({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, 99).scale).toBe(5);
+    expect(zoomCameraAtPoint({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, 400000).scale).toBe(40000);
     expect(zoomCameraAtPoint({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, 0.001).scale).toBe(0.1);
   });
 

@@ -3,7 +3,7 @@ import type { Point } from "../editor/model/document";
 export type CameraTransform = Point & { scale: number };
 
 export const minimumCameraScale = 0.1;
-export const maximumCameraScale = 5;
+export const maximumCameraScale = 40000;
 
 export type DistanceScale = {
   meters: number;
