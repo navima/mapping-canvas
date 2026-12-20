@@ -939,6 +939,18 @@ export default function App() {
             <button className={`tool-button ${activeTool === "select" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("select")} title="Select" aria-label="Select" aria-pressed={activeTool === "select"}>
               <MousePointer2 size={18} />
             </button>
+          </div>
+          <span className="rail-rule" />
+          <div className="tool-group">
+            <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
+              <Hand size={18} />
+            </button>
+            <button className={`tool-button ${activeTool === "measure" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("measure")} title="Measure" aria-label="Measure" aria-pressed={activeTool === "measure"}>
+              <Ruler size={18} />
+            </button>
+          </div>
+          <span className="rail-rule" />
+          <div className="tool-group">
             <button className={`tool-button ${activeTool === "label" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("label")} title="Add label" aria-label="Add label" aria-pressed={activeTool === "label"}>
               <Type size={18} />
             </button>
@@ -951,14 +963,11 @@ export default function App() {
             <button className={`tool-button ${activeTool === "region" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("region")} title="Draw region" aria-label="Draw region" aria-pressed={activeTool === "region"}>
               <Shapes size={18} />
             </button>
+          </div>
+          <span className="rail-rule" />
+          <div className="tool-group">
             <button className={`tool-button ${activeTool === "mask" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("mask")} title="Paint image mask" aria-label="Paint image mask" aria-pressed={activeTool === "mask"} disabled={!selectedImage}>
               <Brush size={18} />
-            </button>
-            <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
-              <Hand size={18} />
-            </button>
-            <button className={`tool-button ${activeTool === "measure" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("measure")} title="Measure" aria-label="Measure" aria-pressed={activeTool === "measure"}>
-              <Ruler size={18} />
             </button>
           </div>
           <span className="rail-rule" />
