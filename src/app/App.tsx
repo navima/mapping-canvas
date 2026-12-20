@@ -128,6 +128,16 @@ export default function App() {
   }, [document]);
 
   useEffect(() => {
+    const referencedMasks = new Set<string>();
+    for (const snapshot of [state.document, ...state.past, ...state.future]) {
+      for (const object of snapshot.objects) {
+        if (object.type === "image" && object.maskAssetId) referencedMasks.add(object.maskAssetId);
+      }
+    }
+    assetStore.retainMasks(referencedMasks);
+  }, [assetStore, state]);
+
+  useEffect(() => {
     const query = window.matchMedia(mobileViewQuery);
     const update = () => setIsMobileView(query.matches);
     query.addEventListener("change", update);
@@ -194,10 +204,10 @@ export default function App() {
     setMaskBusy(true);
     void trackImageOperation(async () => {
       try {
-        const result = await paintImageMask(image, asset, image.maskAssetId ? assetStore.get(image.maskAssetId) : undefined, points, brush);
+        const result = await paintImageMask(image, asset, image.maskAssetId ? assetStore.getMask(image.maskAssetId) ?? assetStore.get(image.maskAssetId) : undefined, points, brush);
         const current = documentRef.current.objects.find((item) => item.id === image.id);
         if (documentRef.current.id !== document.id || current?.type !== "image" || current.assetId !== image.assetId || current.maskAssetId !== image.maskAssetId) return;
-        assetStore.set(result.asset.id, result.data);
+        assetStore.setMask(result.asset.id, result.data);
         dispatch({ type: "execute", command: { type: "image.mask", objectId: image.id, asset: result.asset } });
       } catch (error) {
         setImageImportStatus(error instanceof Error ? error.message : "Unable to paint mask");
@@ -1278,7 +1288,7 @@ export default function App() {
                   const name = asset.name ?? asset.labelBackgroundName ?? asset.id;
                   const referenced = isAssetReferenced(document, asset.id);
                   return <li key={asset.id}>
-                    <div className="image-list-details"><span className="image-list-name" title={name}>{name}</span><span>{formatAssetSize(assetStore.get(asset.id)?.size)} · {referenced ? "Referenced" : "Not referenced"}</span></div>
+                    <div className="image-list-details"><span className="image-list-name" title={name}>{name}</span><span>{formatAssetSize(assetStore.get(asset.id)?.size ?? (assetStore.getMask(asset.id) ? asset.width * asset.height * 4 : undefined))} · {referenced ? "Referenced" : "Not referenced"}</span></div>
                     <button className="small-icon-button" type="button" title={referenced ? "Referenced images cannot be deleted" : `Delete ${name}`} aria-label={`Delete ${name}`} disabled={referenced} onClick={() => execute({ type: "asset.remove", assetId: asset.id })}><Trash2 size={15} /></button>
                   </li>;
                 })}

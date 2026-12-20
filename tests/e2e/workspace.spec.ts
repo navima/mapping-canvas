@@ -9,6 +9,21 @@ function isBlue(pixel: number[]) {
   return pixel[0] <= 1 && pixel[1] <= 1 && pixel[2] >= 254;
 }
 
+async function trackImageEncodings(page: Page) {
+  await page.evaluate(() => {
+    const counts = { workers: 0, blobs: 0 };
+    Object.assign(window, { imageEncodingCounts: counts });
+    const nativeWorker = window.Worker;
+    window.Worker = new Proxy(nativeWorker, { construct(target, args) { counts.workers += 1; return Reflect.construct(target, args); } });
+    const nativeToBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (...args) { counts.blobs += 1; return nativeToBlob.apply(this, args); };
+  });
+}
+
+function imageEncodingCounts(page: Page) {
+  return page.evaluate(() => (window as unknown as { imageEncodingCounts: { workers: number; blobs: number } }).imageEncodingCounts);
+}
+
 test("paints, restores, undoes and saves selected image masks", async ({ page }) => {
   await page.goto("/");
   const host = page.locator("[data-canvas-host]");
@@ -30,6 +45,7 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
     element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: rect.left + 100, clientY: rect.top + 100 }));
   }, png);
   await expect(page.getByText("Added 1 image")).toBeVisible();
+  await trackImageEncodings(page);
   const scene = host.locator("canvas").first();
   const alpha = (x: number, y: number) => scene.evaluate((element, point) => (element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data[3], { x, y });
   await expect.poll(() => alpha(200, 200)).toBe(255);
@@ -88,14 +104,31 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   await expect.poll(() => alpha(160, 150)).toBe(255);
   await rotation.fill("0");
   await rotation.dispatchEvent("pointerup");
+  expect(await imageEncodingCounts(page)).toEqual({ workers: 0, blobs: 0 });
+  await expect.poll(async () => (await localProject(page))?.assets.some(({ data }) => !(data instanceof Blob) && data.kind === "mask" && data.pixels instanceof Uint8ClampedArray)).toBe(true);
+  await page.reload();
+  await expect.poll(() => alpha(200, 200)).toBeLessThan(20);
+  await page.getByRole("button", { name: "Image 1, image, Images" }).click();
+  await trackImageEncodings(page);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save project" }).click();
   const download = await downloadPromise;
+  expect((await imageEncodingCounts(page)).workers).toBe(1);
   await page.getByRole("button", { name: "Clear mask" }).click();
   await expect.poll(() => alpha(200, 200)).toBe(255);
   await page.getByLabel("Open project file").setInputFiles({ name: "masked.maproj", mimeType: "application/zip", buffer: readFileSync((await download.path())!) });
   await expect(page.getByRole("status")).toContainText("Loaded masked.maproj");
   await expect.poll(() => alpha(200, 200)).toBeLessThan(20);
+  await page.getByRole("button", { name: "Image 1, image, Images" }).click();
+  await page.getByRole("button", { name: "Paint image mask" }).click();
+  await host.click({ position: { x: 135, y: 135 } });
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(135, 135)).toBe(0);
+  expect((await imageEncodingCounts(page)).workers).toBe(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => alpha(135, 135)).toBe(255);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(() => alpha(135, 135)).toBe(0);
 });
 
 function canvasScale(page: Page) {
@@ -118,7 +151,7 @@ async function localProject(page: Page) {
       request.onerror = () => reject(request.error);
     });
     try {
-      return await new Promise<{ document: { objects: Array<{ type: string; text?: string }> }; assets: Blob[] } | undefined>((resolve, reject) => {
+      return await new Promise<{ document: { objects: Array<{ type: string; text?: string }> }; assets: Array<{ id: string; data: Blob | { kind: string; pixels: Uint8ClampedArray } }> } | undefined>((resolve, reject) => {
         const request = database.transaction("projects").objectStore("projects").get("current");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);

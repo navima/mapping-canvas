@@ -16,9 +16,9 @@ type CanvasImageRendererProps = {
 
 export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, scale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
-  const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob; canvas: HTMLCanvasElement } | null>(null);
+  const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob | HTMLCanvasElement; canvas: HTMLCanvasElement } | null>(null);
   const blob = assetStore.get(object.assetId);
-  const maskBlob = object.maskAssetId ? assetStore.get(object.maskAssetId) : undefined;
+  const maskSource = object.maskAssetId ? assetStore.getMask(object.maskAssetId) ?? assetStore.get(object.maskAssetId) : undefined;
 
   useEffect(() => {
     if (!blob) {
@@ -41,9 +41,9 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
   }, [blob, object.assetId]);
 
   useEffect(() => {
-    if (!image || !maskBlob) return;
+    if (!image || !maskSource) return;
     let active = true;
-    void createImageBitmap(maskBlob).then((mask) => {
+    const composite = (mask: CanvasImageSource) => {
       const canvas = document.createElement("canvas");
       canvas.width = image.naturalWidth;
       canvas.height = image.naturalHeight;
@@ -52,16 +52,17 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
         context.drawImage(image, 0, 0);
         context.globalCompositeOperation = "destination-in";
         context.drawImage(mask, 0, 0, canvas.width, canvas.height);
-        if (active) setMaskedImage({ image, mask: maskBlob, canvas });
+        if (active) setMaskedImage({ image, mask: maskSource, canvas });
       }
-      mask.close();
-    });
+    };
+    if (maskSource instanceof Blob) void createImageBitmap(maskSource).then((mask) => { composite(mask); mask.close(); });
+    else composite(maskSource);
     return () => { active = false; };
-  }, [image, maskBlob]);
+  }, [image, maskSource]);
 
   return (
     <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} listening={false}>
-      {image && (!maskBlob || (maskedImage?.image === image && maskedImage.mask === maskBlob)) && <KonvaImage image={maskBlob ? maskedImage!.canvas : image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
+      {image && (!maskSource || (maskedImage?.image === image && maskedImage.mask === maskSource)) && <KonvaImage image={maskSource ? maskedImage!.canvas : image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect
           width={object.width}

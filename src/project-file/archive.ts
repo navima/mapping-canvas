@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { AssetStore } from "../assets/assetStore";
+import { encodeImageBitmap } from "../assets/importImage";
 import { parseProjectDocument, type ProjectDocument, type ProjectFont } from "../editor/model/document";
 
 const projectEntry = "project.json";
@@ -17,8 +18,9 @@ export async function writeProjectArchive(document: ProjectDocument, assetStore?
   const validatedDocument = parseProjectDocument(document);
   const archive = new JSZip();
   archive.file(projectEntry, JSON.stringify(validatedDocument, null, 2));
-  for (const asset of validatedDocument.assets) {
-    const data = assetStore?.get(asset.id);
+  const imageData = validatedDocument.assets.map((asset) => ({ asset, mask: assetStore?.getMask(asset.id), blob: assetStore?.get(asset.id) }));
+  for (const { asset, mask, blob } of imageData) {
+    const data = mask ? await encodeImageBitmap(await createImageBitmap(mask)) : blob;
     if (!data) throw new Error(`Missing image data for asset: ${asset.id}`);
     archive.file(getAssetPath(asset.id), data);
   }

@@ -1,5 +1,4 @@
 import type { ImageObject, Point, ProjectAsset } from "../editor/model/document";
-import { importImageFile } from "../assets/importImage";
 
 export type MaskBrush = { mode: "erase" | "restore"; shape: "circle" | "square"; size: number; hardness: number };
 
@@ -10,16 +9,18 @@ export function imageLocalPoint(image: ImageObject, point: Point): Point {
   return { x: dx * Math.cos(angle) - dy * Math.sin(angle) + image.width / 2, y: dx * Math.sin(angle) + dy * Math.cos(angle) + image.height / 2 };
 }
 
-export async function paintImageMask(image: ImageObject, asset: ProjectAsset, previous: Blob | undefined, points: Point[], brush: MaskBrush) {
+export async function paintImageMask(image: ImageObject, asset: ProjectAsset, previous: Blob | HTMLCanvasElement | undefined, points: Point[], brush: MaskBrush) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(asset.width));
   canvas.height = Math.max(1, Math.round(asset.height));
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Unable to create mask");
-  if (previous) {
+  if (previous instanceof Blob) {
     const bitmap = await createImageBitmap(previous);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
+  } else if (previous) {
+    context.drawImage(previous, 0, 0, canvas.width, canvas.height);
   } else {
     context.fillStyle = "white";
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -54,8 +55,8 @@ export async function paintImageMask(image: ImageObject, asset: ProjectAsset, pr
     const steps = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / Math.max(brush.size / 8, 1));
     for (let step = 1; step <= steps; step += 1) draw({ x: start.x + (end.x - start.x) * step / steps, y: start.y + (end.y - start.y) * step / steps });
   }
-  const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to encode mask")), "image/png"));
-  return importImageFile(new File([png], "Image mask.png", { type: "image/png" }));
+  const id = crypto.randomUUID();
+  return { asset: { id, name: "Image mask", mediaType: "image/webp" as const, width: canvas.width, height: canvas.height }, data: canvas };
 }
 
 export function maskStrokeMayTouchImage(image: ImageObject, points: Point[], size: number): boolean {

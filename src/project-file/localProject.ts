@@ -11,6 +11,12 @@ const database = new Promise<IDBDatabase>((resolve, reject) => {
 
 export async function saveLocalProject(document: ProjectDocument, assetStore: AssetStore): Promise<void> {
   const assets = [...document.assets, ...(document.fonts ?? [])].map(({ id }) => {
+    const mask = assetStore.getMask(id);
+    if (mask) {
+      const context = mask.getContext("2d");
+      if (!context) throw new Error(`Unable to read mask: ${id}`);
+      return { id, data: { kind: "mask", width: mask.width, height: mask.height, pixels: context.getImageData(0, 0, mask.width, mask.height).data } };
+    }
     const data = assetStore.get(id);
     if (!data) throw new Error(`Missing data for asset: ${id}`);
     return { id, data };
@@ -39,11 +45,26 @@ export async function readLocalProject(): Promise<{ document: ProjectDocument; a
   const document = parseProjectDocument(value.document);
   const assets = new AssetStore();
   for (const asset of value.assets) {
-    if (!asset || typeof asset.id !== "string" || !(asset.data instanceof Blob)) throw new Error("Invalid locally saved asset");
-    assets.set(asset.id, asset.data);
+    if (!asset || typeof asset.id !== "string") throw new Error("Invalid locally saved asset");
+    if (asset.data instanceof Blob) {
+      assets.set(asset.id, asset.data);
+    } else {
+      const data = asset.data;
+      const metadata = document.assets.find((item) => item.id === asset.id);
+      if (!data || data.kind !== "mask" || !metadata || !document.objects.some((object) => object.type === "image" && object.maskAssetId === asset.id) || !Number.isSafeInteger(data.width) || !Number.isSafeInteger(data.height) || data.width !== metadata.width || data.height !== metadata.height || !(data.pixels instanceof Uint8ClampedArray) || data.pixels.length !== data.width * data.height * 4) throw new Error("Invalid locally saved mask");
+      const canvas = globalThis.document.createElement("canvas");
+      canvas.width = data.width;
+      canvas.height = data.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Unable to restore mask");
+      const pixels = context.createImageData(data.width, data.height);
+      pixels.data.set(data.pixels);
+      context.putImageData(pixels, 0, 0);
+      assets.setMask(asset.id, canvas);
+    }
   }
   for (const { id } of [...document.assets, ...(document.fonts ?? [])]) {
-    if (!assets.get(id)) throw new Error(`Missing data for asset: ${id}`);
+    if (!assets.get(id) && !assets.getMask(id)) throw new Error(`Missing data for asset: ${id}`);
   }
   return { document, assets };
 }

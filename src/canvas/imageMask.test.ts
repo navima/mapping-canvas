@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { imageLocalPoint, maskStrokeMayTouchImage } from "./imageMask";
 import type { ImageObject } from "../editor/model/document";
+import { AssetStore } from "../assets/assetStore";
 
 describe("image mask coordinates", () => {
+  it("keeps in-memory mask versions in the asset store", () => {
+    const source = new AssetStore();
+    const canvas = {} as HTMLCanvasElement;
+    source.setMask("mask", canvas);
+    source.setMask("discarded", {} as HTMLCanvasElement);
+    source.retainMasks(new Set(["mask"]));
+    expect(source.getMask("discarded")).toBeUndefined();
+    const restored = new AssetStore();
+    restored.replaceWith(source);
+    expect(restored.getMask("mask")).toBe(canvas);
+    expect(restored.delete("mask")).toBe(true);
+    expect(restored.getMask("mask")).toBeUndefined();
+  });
   it("inverts image rotation around its center", () => {
     const image: ImageObject = { id: "image", type: "image", layerId: "layer", position: { x: 100, y: 200 }, rotation: 90, zOrder: 0, styleOverrides: {}, assetId: "asset", width: 100, height: 50, opacity: 1 };
     const point = imageLocalPoint(image, { x: 175, y: 175 });

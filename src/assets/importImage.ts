@@ -14,14 +14,8 @@ export function isSupportedImageFile(file: File): boolean {
   return extension !== undefined && supportedImageExtensions.has(extension);
 }
 
-export async function importImageFile(file: File): Promise<ImportedImage> {
-  if (!isSupportedImageFile(file)) {
-    throw new Error(`Unsupported image type: ${file.name}`);
-  }
-
-  const bitmap = await createImageBitmap(file);
+export async function encodeImageBitmap(bitmap: ImageBitmap): Promise<Blob> {
   try {
-    const { width, height } = bitmap;
     const encoded = await new Promise<ArrayBuffer>((resolve, reject) => {
       const worker = new Worker(new URL("./encodeImage.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = (event: MessageEvent<{ data?: ArrayBuffer; error?: string }>) => {
@@ -35,12 +29,20 @@ export async function importImageFile(file: File): Promise<ImportedImage> {
       };
       worker.postMessage(bitmap, [bitmap]);
     });
-    const id = crypto.randomUUID();
-    return {
-      asset: { id, name: file.name.trim() || id, mediaType: "image/webp", width, height },
-      data: new Blob([encoded], { type: "image/webp" }),
-    };
+    return new Blob([encoded], { type: "image/webp" });
   } finally {
     bitmap.close();
   }
+}
+
+export async function importImageFile(file: File): Promise<ImportedImage> {
+  if (!isSupportedImageFile(file)) {
+    throw new Error(`Unsupported image type: ${file.name}`);
+  }
+
+  const bitmap = await createImageBitmap(file);
+  const { width, height } = bitmap;
+  const data = await encodeImageBitmap(bitmap);
+  const id = crypto.randomUUID();
+  return { asset: { id, name: file.name.trim() || id, mediaType: "image/webp", width, height }, data };
 }
