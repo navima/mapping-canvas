@@ -823,6 +823,44 @@ test("inserts on a rotated path at the zoomed cursor position", async ({ page })
   expect(restored).toEqual(points);
 });
 
+test("lays an optional road label along its smoothed path", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw road" }).click();
+  await canvas.click({ position: { x: 180, y: 340 } });
+  await canvas.click({ position: { x: 260, y: 260 } });
+  await canvas.click({ position: { x: 340, y: 320 } });
+  await canvas.dblclick({ position: { x: 420, y: 240 } });
+
+  await page.getByRole("textbox", { name: "Path label", exact: true }).fill("Old Road");
+  await page.getByRole("combobox", { name: "Path label font" }).selectOption("DM Mono");
+  const fontSize = page.getByRole("spinbutton", { name: "Path label font size" });
+  await fontSize.fill("24");
+  await fontSize.press("Enter");
+  await page.getByRole("spinbutton", { name: "Path label letter spacing" }).fill("2");
+  await page.getByLabel("Path label color", { exact: true }).fill("#123456");
+  await page.getByRole("checkbox", { name: "Path label glow" }).check();
+  await page.getByRole("combobox", { name: "Path label background" }).selectOption("builtin:paper");
+  const renderedLabels = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ text: () => string; data: () => string; fontFamily: () => string; fontSize: () => number; letterSpacing: () => number; fill: () => string; shadowEnabled: () => boolean }> }> } }).Konva;
+    return konva.stages[0].find("TextPath").map((label) => ({ text: label.text(), data: label.data(), fontFamily: label.fontFamily(), fontSize: label.fontSize(), letterSpacing: label.letterSpacing(), fill: label.fill(), shadowEnabled: label.shadowEnabled() }));
+  });
+  expect(renderedLabels).toHaveLength(1);
+  expect(renderedLabels[0].text).toBe("Old Road");
+  expect(renderedLabels[0].data).toContain(" L ");
+  expect(renderedLabels[0]).toMatchObject({ fontFamily: "DM Mono", fontSize: 24, letterSpacing: 2, fill: "#123456", shadowEnabled: true });
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ fillPatternImage: () => CanvasImageSource | undefined }> }> } }).Konva;
+    return konva.stages[0].find("Line").filter((line) => Boolean(line.fillPatternImage())).length;
+  })).toBe(1);
+
+  await page.getByRole("textbox", { name: "Path label", exact: true }).fill("");
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => unknown[] }> } }).Konva;
+    return konva.stages[0].find("TextPath").length;
+  })).toBe(0);
+});
+
 for (const shape of [
   { name: "path", tool: "Draw road", stroke: "#ba6e3d", points: [{ x: 200, y: 300 }, { x: 300, y: 200 }, { x: 400, y: 300 }], click: { x: 250, y: 225 }, insertIndex: 1 },
   { name: "region", tool: "Draw region", stroke: "#47624d", points: [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }, { x: 200, y: 280 }], click: { x: 176, y: 220 }, insertIndex: 4 },

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
+import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
-import { resolveAreaLabelStyle, resolveLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
+import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { getAreaGeometry, getAreaViewportCoverage, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -49,6 +49,26 @@ function AreaLabelVisual({ id, text, center, style, cameraScale, assetStore }: {
       shadowOffsetX={0} shadowOffsetY={0} shadowOpacity={Math.max(0, Math.min(1, style.glowStrength - index))} listening={false}
     />)}
   </>;
+}
+
+function PathLabelBackground({ background, assetStore, ribbon, fontSize }: { background: LabelBackground; assetStore: AssetStore; ribbon: Point[]; fontSize: number }) {
+  const blob = background.type === "asset" ? assetStore.get(background.assetId) : undefined;
+  const [loaded, setLoaded] = useState<{ source: Blob | string; image: HTMLImageElement } | null>(null);
+  const source = background.type === "builtin" ? papyrus : blob;
+  useEffect(() => {
+    if (!source) return;
+    let active = true;
+    const url = typeof source === "string" ? source : URL.createObjectURL(source);
+    const image = new window.Image();
+    image.onload = () => { if (active) setLoaded({ source, image }); };
+    image.src = url;
+    return () => { active = false; if (typeof source !== "string") URL.revokeObjectURL(url); };
+  }, [source]);
+
+  const image = loaded && loaded.source === source ? loaded.image : null;
+  if (!image) return null;
+  const patternScale = fontSize / 18;
+  return <Line points={ribbon.flatMap((point) => [point.x, point.y])} closed fillPatternImage={image} fillPatternRepeat="repeat" fillPatternScaleX={patternScale} fillPatternScaleY={patternScale} stroke={background.type === "builtin" ? "#9e784b" : undefined} strokeWidth={background.type === "builtin" ? 0.6 * patternScale : 0} listening={false} />;
 }
 
 function LabelBackgroundPattern({ background, assetStore, x, width, height, fontSize }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number; fontSize: number }) {
@@ -811,6 +831,28 @@ export default function CanvasViewport({
                 const selected = selectedObjectId === object.id;
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
                 const areaLabel = object.type === "area" ? (draftText?.objectId === object.id ? draftText.text : object.label) : undefined;
+                const pathLabel = object.type === "path" ? object.label : undefined;
+                const pathPoints = object.type === "path" ? Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })) : [];
+                const pathLabelStyle = object.type === "path" && pathLabel ? resolvePathLabelStyle(document, object) : null;
+                const visiblePathPoints = pathLabel ? getVisiblePathPoints(pathPoints, smoothness, { position, rotation: object.rotation, camera, viewport: size }) : [];
+                const pathLabelHalfTextWidth = pathLabel && pathLabelStyle
+                  ? getLabelTextCenterOffset(pathLabel, pathLabelStyle.fontSize, pathLabelStyle.alignment, pathLabelStyle.fontFamily, undefined, pathLabelStyle.letterSpacing) / camera.scale
+                  : 0;
+                const visiblePathLength = visiblePathPoints.slice(1).reduce((length, point, index) => length + Math.hypot(point.x - visiblePathPoints[index].x, point.y - visiblePathPoints[index].y), 0);
+                const pathTextAlignment = pathLabelStyle && visiblePathLength > 2 * pathLabelHalfTextWidth ? pathLabelStyle.alignment : "center";
+                const pathTextPoints = getPathTextPoints(visiblePathPoints, pathTextAlignment, pathLabelHalfTextWidth);
+                const pathTextData = pathLabel ? getPathTextData(pathTextPoints, 0) : "";
+                const pathLabelFontSize = pathLabelStyle ? pathLabelStyle.fontSize / camera.scale : 0;
+                const pathLabelCollider = pathLabel && pathLabelStyle ? getLabelCollider(pathLabel, pathLabelFontSize, pathLabelStyle.fontFamily, pathLabelStyle.letterSpacing / camera.scale) : null;
+                const pathLabelRibbon = object.type === "path" && pathLabel && pathLabelStyle?.background && pathLabelCollider
+                  ? getPathLabelRibbon(
+                    visiblePathPoints,
+                    0,
+                    pathLabelCollider.width,
+                    getLabelBackgroundHeight(pathLabel, pathLabelFontSize),
+                    "center",
+                  )
+                  : [];
                 const areaPoints = object.type === "area" ? Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })) : [];
                 const areaCenter = areaLabel ? getAreaGeometry(areaPoints, smoothness).center : null;
                 const areaFillCoverage = object.type === "area" ? getAreaViewportCoverage(areaPoints, smoothness, position, object.rotation, camera, size) : 0;
@@ -827,6 +869,24 @@ export default function CanvasViewport({
                       <>
                         <Line points={points} tension={smoothness} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} lineCap="round" lineJoin="round" />
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} hitStrokeWidth={Math.max(object.strokeWidth + 8, 16) / camera.scale} lineCap="round" lineJoin="round" />
+                        {pathLabelStyle?.background && pathLabelRibbon.length > 0 && <PathLabelBackground background={pathLabelStyle.background} assetStore={assetStore} ribbon={pathLabelRibbon} fontSize={pathLabelFontSize} />}
+                        {pathLabel && pathTextData && pathLabelStyle && Array.from({ length: Math.max(1, pathLabelStyle.glowEnabled ? Math.ceil(pathLabelStyle.glowStrength) : 1) }, (_, index) => <TextPath
+                          key={index}
+                          data={pathTextData}
+                          text={pathLabel}
+                          fontFamily={pathLabelStyle.fontFamily}
+                          fontSize={pathLabelStyle.fontSize / camera.scale}
+                          letterSpacing={pathLabelStyle.letterSpacing / camera.scale}
+                          fill={pathLabelStyle.color}
+                          align={pathTextAlignment}
+                          shadowEnabled={pathLabelStyle.glowEnabled}
+                          shadowColor={pathLabelStyle.glowColor}
+                          shadowBlur={(pathLabelStyle.glowBlur + pathLabelStyle.glowSize) / camera.scale}
+                          shadowOffsetX={0}
+                          shadowOffsetY={0}
+                          shadowOpacity={Math.max(0, Math.min(1, pathLabelStyle.glowStrength - index))}
+                          listening={false}
+                        />)}
                         {selected && <Line points={points} tension={smoothness} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                       </>
                     )}

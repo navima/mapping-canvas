@@ -99,6 +99,192 @@ export function getAreaGeometry(points: Point[], smoothness: number): { area: nu
   return { area: Math.abs(twiceArea) / 2, center };
 }
 
+function sampleOpenPath(points: Point[], smoothness: number, samplesPerSegment = 32): Point[] {
+  if (points.length < 2) return [];
+  const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), tension: smoothness });
+  const tensionPoints = smoothness && points.length > 2 ? line.getTensionPoints() : [];
+  const curved = smoothness !== 0 && points.length > 2 && tensionPoints.length === (points.length - 2) * 6;
+  const samples: Point[] = [];
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index];
+    const end = points[index + 1];
+    for (let sample = index === 0 ? 0 : 1; sample <= samplesPerSegment; sample += 1) {
+      const fraction = sample / samplesPerSegment;
+      if (!curved) {
+        samples.push({ x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction });
+      } else if (index === 0) {
+        samples.push(Path.getPointOnQuadraticBezier(fraction, start.x, start.y, tensionPoints[0], tensionPoints[1], end.x, end.y));
+      } else if (index === points.length - 2) {
+        const offset = tensionPoints.length - 2;
+        samples.push(Path.getPointOnQuadraticBezier(fraction, start.x, start.y, tensionPoints[offset], tensionPoints[offset + 1], end.x, end.y));
+      } else {
+        const offset = index * 6 - 2;
+        samples.push(Path.getPointOnCubicBezier(fraction, start.x, start.y, tensionPoints[offset], tensionPoints[offset + 1], tensionPoints[offset + 2], tensionPoints[offset + 3], end.x, end.y));
+      }
+    }
+  }
+  return samples;
+}
+
+function getPathDistances(points: Point[]): number[] {
+  const distances = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    distances.push(distances[index - 1] + Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y));
+  }
+  return distances;
+}
+
+function pointAtPathDistance(points: Point[], distances: number[], distance: number): Point {
+  const found = distances.findIndex((value) => value >= distance);
+  const index = Math.max(0, Math.min(points.length - 2, found < 0 ? points.length - 2 : found - 1));
+  const segmentLength = distances[index + 1] - distances[index];
+  const fraction = segmentLength > 0 ? (distance - distances[index]) / segmentLength : 0;
+  return {
+    x: points[index].x + (points[index + 1].x - points[index].x) * fraction,
+    y: points[index].y + (points[index + 1].y - points[index].y) * fraction,
+  };
+}
+
+export function getVisiblePathPoints(
+  points: Point[],
+  smoothness: number,
+  transform: { position: Point; rotation: number; camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number } },
+): Point[] {
+  if (transform.viewport.width <= 0 || transform.viewport.height <= 0) return [];
+  const samples = sampleOpenPath(points, smoothness);
+  const radians = transform.rotation * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const toScreen = (point: Point) => ({
+    x: transform.camera.x + (transform.position.x + point.x * cosine - point.y * sine) * transform.camera.scale,
+    y: transform.camera.y + (transform.position.y + point.x * sine + point.y * cosine) * transform.camera.scale,
+  });
+  const fragments: Point[][] = [];
+  let fragment: Point[] = [];
+  const finishFragment = () => {
+    if (fragment.length > 1) fragments.push(fragment);
+    fragment = [];
+  };
+
+  for (let index = 0; index < samples.length - 1; index += 1) {
+    const start = samples[index];
+    const end = samples[index + 1];
+    const screenStart = toScreen(start);
+    const screenEnd = toScreen(end);
+    const deltaX = screenEnd.x - screenStart.x;
+    const deltaY = screenEnd.y - screenStart.y;
+    let first = 0;
+    let last = 1;
+    let intersects = true;
+    const boundaries: [number, number][] = [
+      [-deltaX, screenStart.x],
+      [deltaX, transform.viewport.width - screenStart.x],
+      [-deltaY, screenStart.y],
+      [deltaY, transform.viewport.height - screenStart.y],
+    ];
+    for (const [direction, distance] of boundaries) {
+      if (direction === 0) {
+        if (distance < 0) intersects = false;
+      } else {
+        const fraction = distance / direction;
+        if (direction < 0) first = Math.max(first, fraction);
+        else last = Math.min(last, fraction);
+        if (first > last) intersects = false;
+      }
+    }
+    if (!intersects || last - first < 1e-9) {
+      finishFragment();
+      continue;
+    }
+
+    const visibleStart = { x: start.x + (end.x - start.x) * first, y: start.y + (end.y - start.y) * first };
+    const visibleEnd = { x: start.x + (end.x - start.x) * last, y: start.y + (end.y - start.y) * last };
+    const previous = fragment[fragment.length - 1];
+    if (!previous || Math.hypot(previous.x - visibleStart.x, previous.y - visibleStart.y) > 1e-5) {
+      finishFragment();
+      fragment.push(visibleStart);
+    }
+    fragment.push(visibleEnd);
+    if (last < 1 - 1e-9) finishFragment();
+  }
+  finishFragment();
+
+  let longest: Point[] = [];
+  let longestLength = 0;
+  for (const candidate of fragments) {
+    const distances = getPathDistances(candidate);
+    const length = distances[distances.length - 1];
+    if (length > longestLength) {
+      longest = candidate;
+      longestLength = length;
+    }
+  }
+  return longest;
+}
+
+export function getPathTextPoints(points: Point[], alignment: "left" | "center" | "right", halfTextWidth: number): Point[] {
+  if (points.length < 2) return points;
+  const distances = getPathDistances(points);
+  const totalLength = distances[distances.length - 1];
+  if (totalLength <= 2 * halfTextWidth) return points;
+  const startDistance = alignment === "left" ? totalLength / 2 - halfTextWidth : 0;
+  const endDistance = alignment === "right" ? totalLength / 2 + halfTextWidth : totalLength;
+  return [
+    pointAtPathDistance(points, distances, startDistance),
+    ...points.filter((_, index) => distances[index] > startDistance && distances[index] < endDistance),
+    pointAtPathDistance(points, distances, endDistance),
+  ];
+}
+
+export function getPathTextData(points: Point[], smoothness: number): string {
+  if (points.length < 2) return "";
+  const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), tension: smoothness });
+  const tensionPoints = smoothness && points.length > 2 ? line.getTensionPoints() : [];
+  const curved = smoothness !== 0 && points.length > 2 && tensionPoints.length === (points.length - 2) * 6;
+  let data = `M ${points[0].x} ${points[0].y}`;
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const end = points[index + 1];
+    if (!curved) {
+      data += ` L ${end.x} ${end.y}`;
+    } else if (index === 0) {
+      data += ` Q ${tensionPoints[0]} ${tensionPoints[1]} ${end.x} ${end.y}`;
+    } else if (index === points.length - 2) {
+      const offset = tensionPoints.length - 2;
+      data += ` Q ${tensionPoints[offset]} ${tensionPoints[offset + 1]} ${end.x} ${end.y}`;
+    } else {
+      const offset = index * 6 - 2;
+      data += ` C ${tensionPoints[offset]} ${tensionPoints[offset + 1]} ${tensionPoints[offset + 2]} ${tensionPoints[offset + 3]} ${end.x} ${end.y}`;
+    }
+  }
+  return data;
+}
+
+export function getPathLabelRibbon(points: Point[], smoothness: number, width: number, height: number, alignment: "left" | "center" | "right"): Point[] {
+  if (points.length < 2 || width <= 0 || height <= 0) return [];
+  const samples = sampleOpenPath(points, smoothness, 24);
+  const distances = getPathDistances(samples);
+  const totalLength = distances[distances.length - 1];
+  if (totalLength === 0) return [];
+  const span = Math.min(totalLength, width);
+  const startDistance = alignment === "left" ? 0 : alignment === "right" ? totalLength - span : (totalLength - span) / 2;
+  const endDistance = startDistance + span;
+  const centerline = [pointAtPathDistance(samples, distances, startDistance), ...samples.filter((_, index) => distances[index] > startDistance && distances[index] < endDistance), pointAtPathDistance(samples, distances, endDistance)];
+  const halfHeight = height / 2;
+  const upper: Point[] = [];
+  const lower: Point[] = [];
+  for (let index = 0; index < centerline.length; index += 1) {
+    const previous = centerline[Math.max(0, index - 1)];
+    const next = centerline[Math.min(centerline.length - 1, index + 1)];
+    const length = Math.hypot(next.x - previous.x, next.y - previous.y) || 1;
+    const normal = { x: -(next.y - previous.y) / length, y: (next.x - previous.x) / length };
+    upper.push({ x: centerline[index].x + normal.x * halfHeight, y: centerline[index].y + normal.y * halfHeight });
+    lower.push({ x: centerline[index].x - normal.x * halfHeight, y: centerline[index].y - normal.y * halfHeight });
+  }
+  return [...upper, ...lower.reverse()];
+}
+
 export function nearestGeometrySegment(line: Line, position: Point): { index: number; point: Point; distance: number } | null {
   const coordinates = line.points();
   const points = Array.from({ length: coordinates.length / 2 }, (_, index) => ({ x: coordinates[index * 2], y: coordinates[index * 2 + 1] }));

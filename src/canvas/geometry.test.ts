@@ -1,9 +1,45 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, getAreaViewportCoverage, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 
 describe("area geometry", () => {
+  it("creates text paths that follow straight and smoothed path geometry", () => {
+    const points = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }];
+    const cubicPoints = [...points, { x: 30, y: 10 }];
+
+    expect(getPathTextData(points, 0)).toBe("M 0 0 L 10 10 L 20 0");
+    expect(getPathTextData(points, 0.5)).toMatch(/^M 0 0 Q .+ 10 10 Q .+ 20 0$/);
+    expect(getPathTextData(cubicPoints, 0.5)).toContain(" C ");
+    expect(getPathTextData([{ x: 1, y: 2 }], 0)).toBe("");
+  });
+
+  it("fits label backgrounds to their aligned span on curved paths", () => {
+    const points = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }, { x: 30, y: 10 }];
+    const centered = getPathLabelRibbon(points, 0.5, 12, 4, "center");
+    const rightAligned = getPathLabelRibbon(points, 0.5, 12, 4, "right");
+
+    expect(centered.length).toBeGreaterThan(4);
+    expect(centered.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
+    expect(rightAligned[0].x).not.toBe(centered[0].x);
+  });
+
+  it("centers path text on the longest viewport-visible segment", () => {
+    const visible = getVisiblePathPoints([{ x: -100, y: 50 }, { x: 200, y: 50 }], 0, {
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      camera: { x: 0, y: 0, scale: 1 },
+      viewport: { width: 100, height: 100 },
+    });
+    const leftAligned = getPathTextPoints(visible, "left", 10);
+    const rightAligned = getPathTextPoints(visible, "right", 10);
+
+    expect(visible[0].x).toBeCloseTo(0);
+    expect(visible[visible.length - 1].x).toBeCloseTo(100);
+    expect(leftAligned[0].x + 10).toBeCloseTo(50);
+    expect(rightAligned[rightAligned.length - 1].x - 10).toBeCloseTo(50);
+  });
+
   const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 
   it("calculates area and centroid regardless of winding", () => {

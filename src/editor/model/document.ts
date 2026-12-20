@@ -84,6 +84,9 @@ const areaSchema = objectBaseSchema.extend({
 const pathSchema = objectBaseSchema.extend({
   type: z.literal("path"),
   kind: z.enum(["road", "river"]).optional().default("road"),
+  label: z.string().optional(),
+  labelArchetypeId: z.string().min(1).optional(),
+  labelStyle: labelStyleSchema.optional(),
   points: z.array(pointSchema).min(2),
   smoothness: z.number().min(0).max(1).finite().default(0),
   stroke: z.string(),
@@ -218,7 +221,7 @@ const projectDocumentSchema = z.object({
       context.addIssue({ code: "custom", message: `Unknown label archetype: ${object.archetypeId}`, path: ["objects", index, "archetypeId"] });
     }
     if (object.type === "label") validateLabelStyleReferences(object.styleOverrides, ["objects", index, "styleOverrides"]);
-    if (object.type === "area") {
+    if (object.type === "area" || object.type === "path") {
       if (object.labelArchetypeId && !archetypeIds.has(object.labelArchetypeId)) {
         context.addIssue({ code: "custom", message: `Unknown label archetype: ${object.labelArchetypeId}`, path: ["objects", index, "labelArchetypeId"] });
       }
@@ -256,7 +259,7 @@ export function isAssetReferenced(project: ProjectDocument, assetId: string): bo
     || project.objects.some((object) => object.type === "image"
       ? object.assetId === assetId
       : object.type === "label" ? (matches(object.background) || matches(object.styleOverrides.background))
-        : object.type === "area" && matches(object.labelStyle?.background));
+        : (object.type === "area" || object.type === "path") && matches(object.labelStyle?.background));
 }
 
 export function isFontReferenced(project: ProjectDocument, fontId: string): boolean {
@@ -264,7 +267,7 @@ export function isFontReferenced(project: ProjectDocument, fontId: string): bool
     || (project.labelArchetypes ?? []).some((archetype) => archetype.style.fontFamily === fontId)
     || project.objects.some((object) => object.type === "label"
       ? object.fontFamily === fontId || object.styleOverrides.fontFamily === fontId
-      : object.type === "area" && object.labelStyle?.fontFamily === fontId);
+      : (object.type === "area" || object.type === "path") && object.labelStyle?.fontFamily === fontId);
 }
 
 export function parseProjectDocument(value: unknown): ProjectDocument {
@@ -331,5 +334,11 @@ export function resolveLabelStyle(project: ProjectDocument, label: Extract<Canva
 export function resolveAreaLabelStyle(project: ProjectDocument, area: AreaObject): ResolvedLabelStyle {
   const resolved = resolveLabelArchetypeStyle(project, area.labelArchetypeId ?? "default");
   if (area.labelStyle) applyDefinedLabelStyle(resolved, area.labelStyle);
+  return resolved;
+}
+
+export function resolvePathLabelStyle(project: ProjectDocument, path: PathObject): ResolvedLabelStyle {
+  const resolved = resolveLabelArchetypeStyle(project, path.labelArchetypeId ?? "default");
+  if (path.labelStyle) applyDefinedLabelStyle(resolved, path.labelStyle);
   return resolved;
 }

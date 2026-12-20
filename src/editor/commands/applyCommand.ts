@@ -94,12 +94,12 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
 
   if (command.type === "label-background.add") {
     const object = document.objects.find((item) => item.id === command.objectId);
-    if (!object || (object.type !== "label" && object.type !== "area")) throw new Error(`Unknown label: ${command.objectId}`);
+    if (!object || (object.type !== "label" && object.type !== "area" && object.type !== "path")) throw new Error(`Unknown label: ${command.objectId}`);
     if (document.assets.some((asset) => asset.id === command.asset.id)) throw new Error(`Asset already exists: ${command.asset.id}`);
     return parseProjectDocument({
       ...document,
       assets: [...document.assets, command.asset],
-      objects: document.objects.map((item) => item.id === object.id ? object.type === "area" ? {
+      objects: document.objects.map((item) => item.id === object.id ? object.type === "area" || object.type === "path" ? {
         ...object,
         labelStyle: { ...object.labelStyle, background: { type: "asset", assetId: command.asset.id } },
       } : {
@@ -152,7 +152,7 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
         item.parentId === archetype.id ? { ...item, parentId: archetype.parentId ?? null } : item),
       objects: document.objects.map((object) =>
         object.type === "label" && object.archetypeId === archetype.id ? { ...object, archetypeId: labelFallback }
-          : object.type === "area" && object.labelArchetypeId === archetype.id ? { ...object, labelArchetypeId: labelFallback } : object),
+          : (object.type === "area" || object.type === "path") && object.labelArchetypeId === archetype.id ? { ...object, labelArchetypeId: labelFallback } : object),
     });
   }
 

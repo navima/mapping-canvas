@@ -25,7 +25,7 @@ The MVP has four object types:
 | Image | Place a map, scan, or other visual reference | Image source, position, rotation, size, opacity |
 | Label | Name a town, landmark, or other place | Text, position, rotation, typography, color, alignment |
 | Area | Draw a filled region or border | Closed vector geometry, position, rotation, fill, outline |
-| Path | Draw a road, route, or other line | Vector geometry, position, rotation, stroke, width, dash style |
+| Path | Draw a road, route, or other line | Vector geometry, position, rotation, stroke, width, dash style, optional path-aligned label |
 
 Every object has a stable identity, a type, a position, a rotation, an editable z-order within its layer, and membership in exactly one layer. Geometry-based objects store their vector geometry in object-local coordinates and use the object's position and rotation as a transform. Image dimensions and vector geometry must have defined editing controls in the property window.
 
@@ -64,6 +64,8 @@ Measurement is an interactive tool and does not need to be one of the four persi
 Each object type has project-level style defaults. New objects inherit the current project defaults for their type. Users can override supported style properties on an individual object without changing other objects. Where an override exists, it takes precedence over the project default; users can reset an overridden property to the project default.
 
 At minimum, expose relevant typography and color settings for labels, fill and outline settings for areas, stroke settings for paths, and opacity for images. Keep geometry and placement properties separate from style properties.
+
+Roads and rivers may have optional labels laid out along their path geometry and centered on the longest visible portion of the path. Path labels use the shared label archetypes and formatting options, including typography, color, glow, background, and justification.
 
 ## History and Project Files
 

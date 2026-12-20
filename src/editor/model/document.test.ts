@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyCommand } from "../commands/applyCommand";
 import { createProject } from "./createProject";
-import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle } from "./document";
+import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle } from "./document";
 
 describe("project document foundation", () => {
   it("validates, resolves, and preserves area label styles and references", () => {
@@ -29,13 +29,41 @@ describe("project document foundation", () => {
     expect(applyCommand(withArchetype, { type: "label-archetype.remove", archetypeId: "city" }).objects[0]).toMatchObject({ labelArchetypeId: "default" });
   });
 
+  it("resolves path label archetypes and tracks formatting asset references", () => {
+    const project = createProject();
+    const font = { id: "project-font-path", name: "Route Font", format: "woff2" as const };
+    const asset = { id: "path-background", mediaType: "image/webp" as const, width: 10, height: 10, labelBackgroundName: "Path texture" };
+    const path = {
+      id: "path-label", type: "path" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      points: [{ x: 0, y: 0 }, { x: 10, y: 10 }], stroke: "#000000", strokeWidth: 2,
+      label: "River", labelArchetypeId: "river", labelStyle: { fontFamily: font.id, color: "#ff0000", background: { type: "asset" as const, assetId: asset.id } },
+    };
+    const document = parseProjectDocument({
+      ...project,
+      fonts: [font],
+      assets: [asset],
+      labelArchetypes: [...project.labelArchetypes!, { id: "river", name: "River", parentId: "default", style: { fontSize: 24, alignment: "center" as const } }],
+      objects: [path],
+    });
+    const parsedPath = document.objects[0];
+    if (parsedPath.type !== "path") throw new Error("Expected path");
+
+    expect(resolvePathLabelStyle(document, parsedPath)).toMatchObject({ fontSize: 24, fontFamily: font.id, alignment: "center", color: "#ff0000" });
+    expect(isFontReferenced(document, font.id)).toBe(true);
+    expect(isAssetReferenced(document, asset.id)).toBe(true);
+    expect(applyCommand(document, { type: "label-archetype.remove", archetypeId: "river" }).objects[0]).toMatchObject({ labelArchetypeId: "default" });
+  });
+
   it("defaults legacy geometry to straight lines and validates smoothness", () => {
     const project = createProject();
     const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
-    const path = { ...base, id: "path", type: "path", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], stroke: "#000000", strokeWidth: 2 };
+    const path = { ...base, id: "path", type: "path", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], stroke: "#000000", strokeWidth: 2, label: undefined };
     const area = { ...base, id: "area", type: "area", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000" };
     const legacy = parseProjectDocument({ ...project, objects: [path, area] });
     expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0, opacity: 1, borderOpacity: 1 }]);
+    const labeledPath = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { label: "River" } });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(labeledPath))).objects[0]).toMatchObject({ label: "River" });
     const labeled = applyCommand(legacy, { type: "object.update", objectId: "area", updates: { label: "Meadow" } });
     expect(parseProjectDocument(JSON.parse(JSON.stringify(labeled))).objects[1]).toMatchObject({ label: "Meadow" });
     expect(() => parseProjectDocument({ ...project, objects: [{ ...area, label: 123 }] })).toThrow();
