@@ -2206,6 +2206,96 @@ test("pinch zooms around the touch midpoint", async ({ page }) => {
   await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveValue("140");
 });
 
+test("labels regions and reports their calibrated area", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  const smoothness = page.getByRole("spinbutton", { name: "Region smoothness value" });
+  await smoothness.fill("0");
+  await smoothness.press("Enter");
+  await expect(page.getByLabel("Region area")).toHaveText("16,800 canvas units²");
+  const label = page.getByRole("textbox", { name: "Region label", exact: true });
+  await label.fill("Meadow");
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ id: () => string; text: () => string; x: () => number; y: () => number }> }> } }).Konva;
+    const text = konva.stages[0].find("Text").find((node) => node.id().startsWith("area-label-"));
+    return text ? { text: text.text(), x: text.x(), y: text.y() } : null;
+  })).toEqual({ text: "Meadow", x: 70, y: 60 });
+  await label.blur();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(label).toHaveValue("");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(label).toHaveValue("Meadow");
+  await page.locator(".top-actions").getByRole("button", { name: /^(Open|Close) project settings$/ }).click();
+  const scale = page.getByRole("spinbutton", { name: "Meters per canvas unit" });
+  await scale.fill("2");
+  await scale.press("Enter");
+  await expect(page.getByLabel("Region area")).toHaveText("67,200 m²");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const projectPath = await (await downloadPromise).path();
+  expect(projectPath).not.toBeNull();
+  await page.getByLabel("Open project file").setInputFiles({ name: "area.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await expect(page.getByRole("status")).toContainText("Loaded area.maproj");
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ id: () => string; text: () => string }> }> } }).Konva;
+    return konva.stages[0].find("Text").find((node) => node.id().startsWith("area-label-"))?.text();
+  })).toBe("Meadow");
+});
+
+test("formats area labels and preserves styles in saved projects", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  await page.getByRole("textbox", { name: "Region label", exact: true }).fill("North\nMeadow");
+  await page.getByRole("combobox", { name: "Region label font", exact: true }).selectOption("DM Mono");
+  const size = page.getByRole("spinbutton", { name: "Region label font size" });
+  await size.fill("32");
+  await size.press("Enter");
+  await page.getByRole("spinbutton", { name: "Region label letter spacing" }).fill("3");
+  await page.getByLabel("Region label color", { exact: true }).fill("#123456");
+  await page.getByRole("checkbox", { name: "Region label glow" }).check();
+  await page.getByLabel("Region label glow color", { exact: true }).fill("#ff0000");
+  await page.getByRole("combobox", { name: "Region label background" }).selectOption("builtin:paper");
+  await page.getByRole("group", { name: "Region label justification" }).getByRole("button", { name: "Right justification" }).click();
+  const labelStyle = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ id: () => string; text: () => string; fontFamily: () => string; fontSize: () => number; letterSpacing: () => number; fill: () => string; align: () => string; shadowEnabled: () => boolean; shadowColor: () => string }> }> } }).Konva;
+    const node = konva.stages[0].find("Text").find((item) => item.id().startsWith("area-label-"));
+    return node && { text: node.text(), font: node.fontFamily(), size: node.fontSize(), spacing: node.letterSpacing(), color: node.fill(), align: node.align(), glow: node.shadowEnabled(), glowColor: node.shadowColor() };
+  });
+  const expected = { text: "North\nMeadow", font: "DM Mono", size: 32, spacing: 16 / 3, color: "#123456", align: "right", glow: true, glowColor: "#ff0000" };
+  await expect.poll(labelStyle).toEqual(expected);
+  await page.getByRole("button", { name: "Reset color override" }).click();
+  await expect(page.getByLabel("Region label color", { exact: true })).toHaveValue("#e8eee8");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(labelStyle).toEqual(expected);
+  await page.locator(".background-drop").evaluate(async (element) => {
+    const tile = document.createElement("canvas");
+    tile.width = 8;
+    tile.height = 8;
+    tile.getContext("2d")!.fillRect(0, 0, 8, 8);
+    const blob = await new Promise<Blob>((resolve) => tile.toBlob((result) => resolve(result!), "image/png"));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], "Region tile.png", { type: "image/png" }));
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.getByRole("combobox", { name: "Region label background" }).locator("option:checked")).toHaveText("Region tile.png");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const projectPath = await (await downloadPromise).path();
+  expect(projectPath).not.toBeNull();
+  await page.getByLabel("Open project file").setInputFiles({ name: "styled-area.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await expect(page.getByRole("status")).toContainText("Loaded styled-area.maproj");
+  await expect.poll(labelStyle).toEqual(expected);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 270, y: 220 } });
+  await expect(page.getByRole("combobox", { name: "Region label background" }).locator("option:checked")).toHaveText("Region tile.png");
+});
+
 test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

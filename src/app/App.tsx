@@ -2,11 +2,12 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
+import { getAreaGeometry } from "../canvas/geometry";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import { applyCommand, type EditorCommand } from "../editor/commands/applyCommand";
-import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
+import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveAreaLabelStyle, resolveLabelArchetypeStyle, resolveLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
@@ -18,6 +19,13 @@ const maxRemoteProjectSize = 100 * 1024 * 1024;
 
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
+}
+
+function formatArea(area: number, scale: { canvasDistance: number; meters: number } | null): string {
+  const squareMeters = scale ? area * (scale.meters / scale.canvasDistance) ** 2 : null;
+  const value = squareMeters === null ? area : squareMeters >= 1000000 ? squareMeters / 1000000 : squareMeters;
+  const unit = squareMeters === null ? "canvas units²" : squareMeters >= 1000000 ? "km²" : "m²";
+  return `${Number(value.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 })} ${unit}`;
 }
 
 function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
@@ -73,6 +81,7 @@ export default function App() {
   const previewImage = numericPreview?.objects.find((object) => object.id === selectedImage?.id && object.type === "image");
   const selectedPath = selectedObject?.type === "path" ? selectedObject : null;
   const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
+  const selectedAreaLabelStyle = selectedArea ? resolveAreaLabelStyle(document, selectedArea) : null;
   const objectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
     const objects = document.objects
@@ -454,7 +463,7 @@ export default function App() {
     const projectId = document.id;
     try {
       const imported = await importImageFile(file);
-      if (documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === objectId && object.type === "label")) return;
+      if (documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === objectId && (object.type === "label" || object.type === "area"))) return;
       assetStore.set(imported.asset.id, imported.data);
       execute({ type: "label-background.add", objectId, asset: { ...imported.asset, labelBackgroundName: file.name } });
       setImageImportStatus(`Added background ${file.name}`);
@@ -464,6 +473,11 @@ export default function App() {
   }
 
   function commitTextDraft() {
+    if (selectedArea && textDraft?.objectId === selectedArea.id) {
+      if (textDraft.text !== (selectedArea.label ?? "")) execute({ type: "object.update", objectId: selectedArea.id, updates: { label: textDraft.text } });
+      setTextDraft(null);
+      return;
+    }
     if (!selectedLabel || textDraft?.objectId !== selectedLabel.id) return;
     if (textDraft.text !== selectedLabel.text) {
       const style = resolveLabelStyle(document, selectedLabel);
@@ -523,6 +537,10 @@ export default function App() {
 
   function updateLabelStyle(labelId: string, property: keyof LabelStyle, value: LabelStyle[keyof LabelStyle]) {
     const label = document.objects.find((object) => object.id === labelId);
+    if (label?.type === "area") {
+      execute({ type: "object.update", objectId: labelId, updates: { labelStyle: { ...label.labelStyle, [property]: value } } });
+      return;
+    }
     if (label?.type !== "label") return;
     let position: Point | undefined;
     if (property === "letterSpacing" && typeof value === "number") {
@@ -543,6 +561,12 @@ export default function App() {
 
   function resetLabelStyle(labelId: string, property: keyof LabelStyle) {
     const label = document.objects.find((object) => object.id === labelId);
+    if (label?.type === "area") {
+      const labelStyle = { ...label.labelStyle };
+      delete labelStyle[property];
+      execute({ type: "object.update", objectId: labelId, updates: { labelStyle } });
+      return;
+    }
     if (label?.type !== "label") return;
     const styleOverrides = { ...getLegacyLabelOverrides(label) };
     delete styleOverrides[property];
@@ -572,9 +596,18 @@ export default function App() {
     });
   }
 
+  function areaLabelReset(property: keyof LabelStyle, name: string) {
+    return { label: `Reset ${name} override`, disabled: !selectedArea?.labelStyle || !Object.hasOwn(selectedArea.labelStyle, property), onReset: () => { if (selectedArea) resetLabelStyle(selectedArea.id, property); } };
+  }
+
   function updateLabelFontSize(labelId: string, rawValue: string): boolean {
     const value = Number(rawValue);
     const label = document.objects.find((object) => object.id === labelId);
+    if (label?.type === "area") {
+      if (!rawValue.trim() || !Number.isFinite(value) || value <= 0) return false;
+      if (value !== resolveAreaLabelStyle(document, label).fontSize) updateLabelStyle(labelId, "fontSize", value);
+      return true;
+    }
     if (!rawValue.trim() || !Number.isFinite(value) || value <= 0 || label?.type !== "label") return false;
     const style = resolveLabelStyle(document, label);
     if (value !== style.fontSize) {
@@ -599,7 +632,7 @@ export default function App() {
       if (fontFamily === "Dancing Script" || fontFamily === "Orbitron") {
         await globalThis.document.fonts.load(`18px "${fontFamily}"`);
       }
-      if (request !== fontSelectionRef.current || documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === labelId && object.type === "label")) return;
+      if (request !== fontSelectionRef.current || documentRef.current.id !== projectId || !documentRef.current.objects.some((object) => object.id === labelId && (object.type === "label" || object.type === "area"))) return;
       updateLabelStyle(labelId, "fontFamily", fontFamily);
     } catch {
       setFontImportStatus(`Unable to load ${fontFamily}`);
@@ -984,6 +1017,27 @@ export default function App() {
               </div>
             ) : selectedArea ? (
               <div className="properties-form">
+                <MultilineInput label="Label" aria-label="Region label" rows={3} value={textDraft?.objectId === selectedArea.id ? textDraft.text : selectedArea.label ?? ""} onChange={(event) => setTextDraft({ objectId: selectedArea.id, text: event.currentTarget.value })} onBlur={commitTextDraft} />
+                <div className="property-field"><span>Area</span><output aria-label="Region area">{formatArea(getAreaGeometry(selectedArea.points, smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness).area, document.scale)}</output></div>
+                <DropdownInput label="Archetype" aria-label="Region label archetype" value={selectedArea.labelArchetypeId ?? "default"} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { labelArchetypeId: event.currentTarget.value, labelStyle: {} } })}>{(document.labelArchetypes ?? []).map((archetype) => <option key={archetype.id} value={archetype.id}>{archetype.name}</option>)}</DropdownInput>
+                <DropdownInput label="Font" aria-label="Region label font" reset={areaLabelReset("fontFamily", "font")} value={selectedAreaLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedArea.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</DropdownInput>
+                <NumericInput label="Font size" aria-label="Region label font size" reset={areaLabelReset("fontSize", "font size")} key={`${selectedArea.id}-label-size-${selectedAreaLabelStyle!.fontSize}`} min="0" step="any" defaultValue={selectedAreaLabelStyle!.fontSize} onDragPreview={(value) => { updateLabelFontSize(selectedArea.id, value); }} onBlur={(event) => { if (!updateLabelFontSize(selectedArea.id, event.currentTarget.value)) event.currentTarget.value = String(selectedAreaLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+                <NumericInput label="Letter spacing" aria-label="Region label letter spacing" reset={areaLabelReset("letterSpacing", "letter spacing")} step="0.5" value={selectedAreaLabelStyle!.letterSpacing} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateLabelStyle(selectedArea.id, "letterSpacing", value); }} />
+                <ColorInput label="Color" aria-label="Region label color" reset={areaLabelReset("color", "color")} value={selectedAreaLabelStyle!.color} onChange={(event) => updateLabelStyle(selectedArea.id, "color", event.currentTarget.value)} />
+                <CheckboxInput label="Glow" aria-label="Region label glow" reset={areaLabelReset("glowEnabled", "glow")} checked={selectedAreaLabelStyle!.glowEnabled} onChange={(event) => updateLabelStyle(selectedArea.id, "glowEnabled", event.currentTarget.checked)} />
+                {selectedAreaLabelStyle!.glowEnabled && <div className="property-row">
+                  <ColorInput label="Glow color" aria-label="Region label glow color" reset={areaLabelReset("glowColor", "glow color")} value={selectedAreaLabelStyle!.glowColor} onChange={(event) => updateLabelStyle(selectedArea.id, "glowColor", event.currentTarget.value)} />
+                  <NumericInput label="Glow size" aria-label="Region label glow size" reset={areaLabelReset("glowSize", "glow size")} min="0" step="1" value={selectedAreaLabelStyle!.glowSize} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value >= 0) updateLabelStyle(selectedArea.id, "glowSize", value); }} />
+                  <SliderInput label="Glow strength (%)" aria-label="Region label glow strength" reset={areaLabelReset("glowStrength", "glow strength")} min="0" max="500" step="1" value={Math.round(selectedAreaLabelStyle!.glowStrength * 100)} onChange={(event) => updateLabelStyle(selectedArea.id, "glowStrength", Number(event.currentTarget.value) / 100)} />
+                  <NumericInput label="Glow blur" aria-label="Region label glow blur" reset={areaLabelReset("glowBlur", "glow blur")} min="0" step="1" value={selectedAreaLabelStyle!.glowBlur} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value >= 0) updateLabelStyle(selectedArea.id, "glowBlur", value); }} />
+                </div>}
+                <DropdownInput label="Background" aria-label="Region label background" reset={areaLabelReset("background", "background")} value={selectedAreaLabelStyle!.background?.type === "builtin" ? "builtin:paper" : selectedAreaLabelStyle!.background?.type === "asset" ? selectedAreaLabelStyle!.background.assetId : "none"} onChange={(event) => { const value = event.currentTarget.value; updateLabelStyle(selectedArea.id, "background", value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value }); }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</DropdownInput>
+                <div className="background-drop" onDragOver={(event) => { if (Array.from(event.dataTransfer.types).includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files[0]; if (file) void trackImageOperation(() => importLabelBackground(file, selectedArea.id)); }}>
+                  <span>Drop background image</span>
+                  <input ref={backgroundInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose label background image" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void trackImageOperation(() => importLabelBackground(file, selectedArea.id)); }} />
+                  <button className="replace-image" type="button" onClick={() => backgroundInputRef.current?.click()}><ImagePlus size={14} />Choose image</button>
+                </div>
+                <ChooserInput label="Justification" className="justification-control" role="group" aria-label="Region label justification" value={selectedAreaLabelStyle!.alignment} options={[{ value: "left", label: "Left justification", icon: <AlignLeft size={15} /> }, { value: "center", label: "Center justification", icon: <AlignCenter size={15} /> }, { value: "right", label: "Right justification", icon: <AlignRight size={15} /> }]} onChange={(value) => updateLabelAlignment(selectedArea.id, value)} reset={areaLabelReset("alignment", "justification")} />
                 <div className="property-row">
                   <NumericInput label="X" aria-label="Region position X" step="1" value={selectedArea.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, x: Number(event.currentTarget.value) } } })} />
                   <NumericInput label="Y" aria-label="Region position Y" step="1" value={selectedArea.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, y: Number(event.currentTarget.value) } } })} />

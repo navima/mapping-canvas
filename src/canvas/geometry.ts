@@ -1,6 +1,42 @@
 import { Path } from "konva/lib/shapes/Path";
-import type { Line } from "konva/lib/shapes/Line";
+import { Line } from "konva/lib/shapes/Line";
 import type { Point } from "../editor/model/document";
+
+export function getAreaGeometry(points: Point[], smoothness: number): { area: number; center: Point } {
+  if (points.length === 0) return { area: 0, center: { x: 0, y: 0 } };
+  const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), closed: true, tension: smoothness });
+  const tensionPoints: number[] = smoothness && points.length > 2 ? line.getTensionPoints() : [];
+  const curved = tensionPoints.length === points.length * 6;
+  const outline: Point[] = [];
+  for (let index = 0; index < points.length; index += 1) {
+    const start = points[index];
+    const end = points[(index + 1) % points.length];
+    const samples = curved ? 32 : 1;
+    for (let sample = 0; sample < samples; sample += 1) {
+      const offset = index * 6;
+      outline.push(curved
+        ? Path.getPointOnCubicBezier(sample / samples, start.x, start.y, tensionPoints[offset], tensionPoints[offset + 1], tensionPoints[offset + 2], tensionPoints[offset + 3], end.x, end.y)
+        : start);
+    }
+  }
+  let twiceArea = 0;
+  let centerX = 0;
+  let centerY = 0;
+  const origin = outline[0];
+  for (let index = 0; index < outline.length; index += 1) {
+    const current = { x: outline[index].x - origin.x, y: outline[index].y - origin.y };
+    const nextPoint = outline[(index + 1) % outline.length];
+    const next = { x: nextPoint.x - origin.x, y: nextPoint.y - origin.y };
+    const cross = current.x * next.y - next.x * current.y;
+    twiceArea += cross;
+    centerX += (current.x + next.x) * cross;
+    centerY += (current.y + next.y) * cross;
+  }
+  const center = twiceArea === 0
+    ? { x: points.reduce((sum, point) => sum + point.x, 0) / points.length, y: points.reduce((sum, point) => sum + point.y, 0) / points.length }
+    : { x: origin.x + centerX / (3 * twiceArea), y: origin.y + centerY / (3 * twiceArea) };
+  return { area: Math.abs(twiceArea) / 2, center };
+}
 
 export function nearestGeometrySegment(line: Line, position: Point): { index: number; point: Point; distance: number } | null {
   const coordinates = line.points();

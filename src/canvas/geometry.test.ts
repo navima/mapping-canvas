@@ -1,7 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, nearestGeometrySegment } from "./geometry";
+
+describe("area geometry", () => {
+  const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+
+  it("calculates area and centroid regardless of winding", () => {
+    expect(getAreaGeometry(square, 0)).toEqual({ area: 10000, center: { x: 50, y: 50 } });
+    expect(getAreaGeometry([...square].reverse(), 0)).toEqual({ area: 10000, center: { x: 50, y: 50 } });
+  });
+
+  it("accounts for the smoothed outline", () => {
+    const geometry = getAreaGeometry(square, 0.5);
+    expect(geometry.area).toBeGreaterThan(10000);
+    expect(geometry.center.x).toBeCloseTo(50);
+    expect(geometry.center.y).toBeCloseTo(50);
+  });
+
+  it("handles degenerate geometry", () => {
+    expect(getAreaGeometry([{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }], 0)).toEqual({ area: 0, center: { x: 2, y: 2 } });
+  });
+});
 
 describe("nearest geometry segment", () => {
   it("projects onto a straight path segment", () => {

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Circle, Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
-import { resolveLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument } from "../editor/model/document";
+import { resolveAreaLabelStyle, resolveLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -21,6 +21,27 @@ function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSi
   const hitX = Math.min(-padding, backgroundX - edgeWidth);
   const hitWidth = Math.max(-padding + colliderWidth, backgroundX + backgroundWidth + edgeWidth) - hitX;
   return { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth };
+}
+
+function AreaLabelVisual({ id, text, center, style, cameraScale, assetStore }: { id: string; text: string; center: Point; style: ResolvedLabelStyle; cameraScale: number; assetStore: AssetStore }) {
+  const textScale = getLabelTextScale(style.fontSize);
+  const textWidth = 2 * getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily, undefined, style.letterSpacing);
+  const textHeight = text.split("\n").length * style.fontSize;
+  const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
+  const { backgroundX, backgroundWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
+  const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
+  return <>
+    {style.background && <Group x={center.x - textWidth / (2 * cameraScale)} y={center.y - textHeight / (2 * cameraScale)} scaleX={1 / cameraScale} scaleY={1 / cameraScale} listening={false}><LabelBackgroundPattern background={style.background} assetStore={assetStore} x={backgroundX} width={backgroundWidth} height={getLabelBackgroundHeight(text, style.fontSize)} fontSize={style.fontSize} /></Group>}
+    {Array.from({ length: Math.max(1, glowLayerCount) }, (_, index) => <Text
+      key={index} id={index === 0 ? `area-label-${id}` : undefined}
+      x={center.x} y={center.y} offsetX={textWidth / (2 * textScale)} offsetY={textHeight / (2 * textScale)}
+      text={text} fontSize={style.fontSize / textScale} fontFamily={style.fontFamily}
+      letterSpacing={getLabelLetterSpacing(style.fontSize, style.letterSpacing) / textScale}
+      scaleX={textScale / cameraScale} scaleY={textScale / cameraScale} wrap="none" align={style.alignment} fill={style.color}
+      shadowEnabled={glowLayerCount > 0} shadowColor={style.glowColor} shadowBlur={(style.glowBlur + style.glowSize) / textScale}
+      shadowOffsetX={0} shadowOffsetY={0} shadowOpacity={Math.max(0, Math.min(1, style.glowStrength - index))} listening={false}
+    />)}
+  </>;
 }
 
 function LabelBackgroundPattern({ background, assetStore, x, width, height, fontSize }: { background: LabelBackground; assetStore: AssetStore; x: number; width: number; height: number; fontSize: number }) {
@@ -782,6 +803,8 @@ export default function CanvasViewport({
                 }).flat();
                 const selected = selectedObjectId === object.id;
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
+                const areaLabel = object.type === "area" ? (draftText?.objectId === object.id ? draftText.text : object.label) : undefined;
+                const areaCenter = areaLabel ? getAreaGeometry(Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })), smoothness).center : null;
                 return (
                   <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
@@ -789,6 +812,7 @@ export default function CanvasViewport({
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} opacity={object.opacity} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
                         {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                        {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}
                       </>
                     ) : (
                       <>

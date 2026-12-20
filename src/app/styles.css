@@ -128,6 +128,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .image-ratio-toggle:hover { color: #e2e9e2; background: #29352e; }
 .image-ratio-toggle.is-active { color: var(--accent); border-color: #65794b; background: #2b382c; }
 .property-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; color: #91a097; font-size: 10px; }
+.property-field output { color: #e2e9e2; font: 11px var(--mono); }
 .justification-control { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 27px; gap: 4px; }
 .justification-control button { height: 29px; display: grid; place-items: center; color: #a7b3aa; border: 1px solid #3c4941; border-radius: 4px; background: #202b25; cursor: pointer; }
 .justification-control button:hover { color: #e2e9e2; background: #29352e; }

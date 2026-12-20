@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { applyCommand } from "../commands/applyCommand";
 import { createProject } from "./createProject";
-import { parseProjectDocument, resolveLabelStyle } from "./document";
+import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("validates, resolves, and preserves area label styles and references", () => {
+    const project = createProject();
+    const area = { id: "area-style", type: "area", layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000", label: "Meadow", labelStyle: { fontFamily: "project-font-one", color: "#ff0000", background: { type: "asset", assetId: "tile" } } };
+    const font = { id: "project-font-one", name: "Custom", format: "woff2" };
+    const asset = { id: "tile", mediaType: "image/webp", width: 10, height: 10, labelBackgroundName: "Tile" };
+    expect(() => parseProjectDocument({ ...project, objects: [area] })).toThrow("Unknown font");
+    const parsed = parseProjectDocument({ ...project, fonts: [font], assets: [asset], objects: [area] });
+    const parsedArea = parsed.objects[0];
+    if (parsedArea.type !== "area") throw new Error("Expected area");
+    expect(resolveAreaLabelStyle(parsed, parsedArea)).toMatchObject({ fontFamily: font.id, color: "#ff0000", fontSize: project.styles.label.fontSize });
+    expect(isFontReferenced(parsed, font.id)).toBe(true);
+    expect(isAssetReferenced(parsed, asset.id)).toBe(true);
+    expect(() => applyCommand(parsed, { type: "font.remove", fontId: font.id })).toThrow("Font is referenced");
+    expect(() => applyCommand(parsed, { type: "asset.remove", assetId: asset.id })).toThrow("Asset is referenced");
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(parsed))).objects[0]).toMatchObject({ labelStyle: area.labelStyle });
+    const newAsset = { id: "tile-two", mediaType: "image/webp" as const, width: 10, height: 10, labelBackgroundName: "Another tile" };
+    const imported = applyCommand(parsed, { type: "label-background.add", objectId: area.id, asset: newAsset });
+    expect(imported.objects[0]).toMatchObject({ labelStyle: { ...area.labelStyle, background: { type: "asset", assetId: newAsset.id } } });
+    const withArchetype = parseProjectDocument({ ...project, labelArchetypes: [...project.labelArchetypes!, { id: "city", name: "City", parentId: "default", style: { color: "#123456" } }], objects: [{ ...area, labelStyle: {}, labelArchetypeId: "city" }] });
+    const styledArea = withArchetype.objects[0];
+    if (styledArea.type !== "area") throw new Error("Expected area");
+    expect(resolveAreaLabelStyle(withArchetype, styledArea).color).toBe("#123456");
+    expect(applyCommand(withArchetype, { type: "label-archetype.remove", archetypeId: "city" }).objects[0]).toMatchObject({ labelArchetypeId: "default" });
+  });
+
   it("defaults legacy geometry to straight lines and validates smoothness", () => {
     const project = createProject();
     const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
@@ -11,6 +36,9 @@ describe("project document foundation", () => {
     const area = { ...base, id: "area", type: "area", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000" };
     const legacy = parseProjectDocument({ ...project, objects: [path, area] });
     expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0, opacity: 1, borderOpacity: 1 }]);
+    const labeled = applyCommand(legacy, { type: "object.update", objectId: "area", updates: { label: "Meadow" } });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(labeled))).objects[1]).toMatchObject({ label: "Meadow" });
+    expect(() => parseProjectDocument({ ...project, objects: [{ ...area, label: 123 }] })).toThrow();
     const updated = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness: 0.75 } });
     expect(updated.objects).toMatchObject([{ smoothness: 0.75 }, { smoothness: 0 }]);
     for (const smoothness of [-0.1, 1.1, Infinity]) {
