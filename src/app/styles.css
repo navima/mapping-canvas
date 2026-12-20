@@ -15,7 +15,8 @@
   --mono: "DM Mono", Consolas, monospace;
 }
 
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #53665b #202b25; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #53665b #202b25; user-select: none; }
+input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea { user-select: text; }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-track { border-radius: 6px; background: #202b25; }
 *::-webkit-scrollbar-thumb { border: 2px solid #202b25; border-radius: 6px; background: #53665b; }
