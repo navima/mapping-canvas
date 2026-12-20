@@ -21,6 +21,72 @@ async function expectObjectCount(page: Page, count: number) {
   await expect(page.locator(".layers-section .count-badge")).toHaveText("2");
 }
 
+async function localProject(page: Page) {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("mapping-canvas", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<{ document: { objects: Array<{ type: string; text?: string }> }; assets: Blob[] } | undefined>((resolve, reject) => {
+        const request = database.transaction("projects").objectStore("projects").get("current");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      database.close();
+    }
+  });
+}
+
+test("restores committed edits and imported images after refresh", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Harbor");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 16;
+    image.height = 16;
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  await expect.poll(async () => {
+    const saved = await localProject(page);
+    return [saved?.document.objects.find((object) => object.type === "label")?.text, saved?.document.objects.length, saved?.assets.length];
+  }).toEqual(["Harbor", 2, 1]);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
+  await expectObjectCount(page, 2);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await page.getByRole("button", { name: "Harbor, label, Labels" }).click();
+  await page.getByRole("textbox", { name: "Label text" }).fill("Harbor draft");
+  await expect.poll(async () => (await localProject(page))?.document.objects.find((object) => object.type === "label")?.text).toBe("Harbor draft");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Harbor draft, label, Labels" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  expect((await downloadPromise).suggestedFilename()).toMatch(/\.maproj$/);
+});
+
+test("warns when local project storage is unavailable", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText("Unable to restore local project");
+  await expect(page.getByRole("button", { name: "Add label" })).toBeEnabled();
+});
+
 function canvasFocus(page: Page) {
   return page.evaluate(() => {
     type Bounds = { x: number; y: number; width: number; height: number };
@@ -572,6 +638,14 @@ test("imports a project font for multiple labels", async ({ page }) => {
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 225, y: 175 } });
   await expect(font).toHaveValue(selectedFont);
+  await expect.poll(async () => {
+    const saved = await localProject(page);
+    return [saved?.document.objects.length, saved?.assets.length];
+  }).toEqual([2, 1]);
+  await page.reload();
+  await expect.poll(() => page.evaluate((family) => Array.from(document.fonts).some((face) => face.family === family && face.status === "loaded"), selectedFont)).toBe(true);
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  await expect(page.locator(".font-list")).toContainText("Custom Map");
 });
 
 test("lists project fonts and deletes only unreferenced fonts", async ({ page }) => {
@@ -838,6 +912,12 @@ test("loads a project from a query URL on launch", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Harbor, label, Labels" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
   await expect(page.getByRole("status")).toContainText("Loaded shared.maproj");
+  await page.getByRole("button", { name: "Harbor, label, Labels" }).click();
+  await page.getByRole("textbox", { name: "Label text" }).fill("Edited harbor");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await expect.poll(async () => (await localProject(page))?.document.objects[0]?.text).toBe("Edited harbor");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Edited harbor, label, Labels" })).toBeVisible();
 });
 
 test("locks object dragging and restores movement when unlocked", async ({ page }) => {
@@ -2434,7 +2514,7 @@ test("formats area labels and preserves styles in saved projects", async ({ page
   const projectPath = await (await downloadPromise).path();
   expect(projectPath).not.toBeNull();
   await page.getByLabel("Open project file").setInputFiles({ name: "styled-area.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
-  await expect(page.getByRole("status")).toContainText("Loaded styled-area.maproj");
+  await expect(page.locator(".statusbar").getByRole("status")).toContainText("Loaded styled-area.maproj");
   await expect.poll(labelStyle).toEqual(expected);
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await canvas.click({ position: { x: 270, y: 220 } });

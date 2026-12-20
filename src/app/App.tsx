@@ -11,6 +11,7 @@ import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveAreaLabe
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
+import { readLocalProject, saveLocalProject } from "../project-file/localProject";
 import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
 type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
@@ -69,6 +70,9 @@ export default function App() {
   const [fontImportStatus, setFontImportStatus] = useState<string | null>(null);
   const [isImportingFont, setIsImportingFont] = useState(false);
   const [isLoadingProject, setIsLoadingProject] = useState(false);
+  const [isRestoringProject, setIsRestoringProject] = useState(true);
+  const [localStorageError, setLocalStorageError] = useState<string | null>(null);
+  const [canSaveLocally, setCanSaveLocally] = useState(true);
   const [textDraft, setTextDraft] = useState<{ objectId: string; text: string } | null>(null);
   const [rotationDraft, setRotationDraft] = useState<{ objectId: string; rotation: number } | null>(null);
   const [smoothnessDraft, setSmoothnessDraft] = useState<{ objectId: string; smoothness: number } | null>(null);
@@ -83,7 +87,7 @@ export default function App() {
   const documentRef = useRef(document);
   const saveProjectRef = useRef<() => Promise<void>>(async () => {});
   const loadProjectRef = useRef<(source: File | string) => Promise<void>>(async () => {});
-  const hasStartedQueryProjectLoad = useRef(false);
+  const hasStartedProjectRestore = useRef(false);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
@@ -375,11 +379,61 @@ export default function App() {
   loadProjectRef.current = loadProject;
 
   useEffect(() => {
-    if (hasStartedQueryProjectLoad.current) return;
-    hasStartedQueryProjectLoad.current = true;
-    const projectUrl = new URLSearchParams(window.location.search).get("projectUrl");
-    if (projectUrl) void loadProjectRef.current(projectUrl);
-  }, []);
+    if (hasStartedProjectRestore.current) return;
+    hasStartedProjectRestore.current = true;
+    void (async () => {
+      const projectUrl = new URLSearchParams(window.location.search).get("projectUrl");
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      try {
+        const saved = await readLocalProject();
+        if (saved) {
+          const faces = await Promise.all((saved.document.fonts ?? []).map(async (font) => {
+            const data = saved.assets.get(font.id)!;
+            return new FontFace(font.id, await data.arrayBuffer()).load();
+          }));
+          assetStore.replaceWith(saved.assets);
+          faces.forEach((face) => globalThis.document.fonts.add(face));
+          defaultLayers.current = {
+            image: saved.document.layers[0].id,
+            label: saved.document.layers[saved.document.layers.length - 1].id,
+          };
+          dispatch({ type: "reset", document: saved.document });
+          setFitRequest((request) => request + 1);
+        }
+        if (projectUrl && (navigation?.type !== "reload" || !saved)) {
+          await loadProjectRef.current(projectUrl);
+        }
+      } catch {
+        setCanSaveLocally(false);
+        setLocalStorageError("Unable to restore local project. Download a project file to save your work.");
+        if (projectUrl) await loadProjectRef.current(projectUrl);
+      } finally {
+        setIsRestoringProject(false);
+      }
+    })();
+  }, [assetStore]);
+
+  useEffect(() => {
+    if (isRestoringProject || !canSaveLocally || isLoadingProject) return;
+    let snapshot = document;
+    const textObject = document.objects.find((object) => object.id === textDraft?.objectId);
+    if (textDraft && textObject?.type === "label") {
+      const style = resolveLabelStyle(document, textObject);
+      snapshot = applyCommand(snapshot, { type: "object.update", objectId: textObject.id, updates: {
+        text: textDraft.text,
+        position: getPositionPreservingLabelAnchor({ ...textObject, ...style }, textDraft.text, undefined, style.fontSize, style.letterSpacing, camera.scale),
+      } });
+    } else if (textDraft && textObject?.type === "area") {
+      snapshot = applyCommand(snapshot, { type: "object.update", objectId: textObject.id, updates: { label: textDraft.text } });
+    }
+    if (isRenamingProject && projectNameDraft.trim()) {
+      snapshot = applyCommand(snapshot, { type: "project.rename", name: projectNameDraft });
+    }
+    void saveLocalProject(snapshot, assetStore).then(
+      () => setLocalStorageError(null),
+      () => setLocalStorageError("Unable to save locally. Download a project file to save your work."),
+    );
+  }, [assetStore, camera.scale, canSaveLocally, document, isLoadingProject, isRenamingProject, isRestoringProject, projectNameDraft, textDraft]);
 
   async function importFont(file: File) {
     if (fontImportingRef.current) return;
@@ -761,6 +815,8 @@ export default function App() {
     execute({ type: "scale.set", scale: { canvasDistance: 1, meters } });
   }
 
+  if (isRestoringProject) return <main className="workspace" aria-busy="true">Restoring project...</main>;
+
   return (
     <NumericDragProvider value={{ preview: (update) => { setNumericPreview(null); isNumericPreview.current = true; try { update(); } finally { isNumericPreview.current = false; } }, clear: () => setNumericPreview(null) }}><main className="workspace">
       <header className="topbar">
@@ -892,7 +948,7 @@ export default function App() {
             </div>
           )}
           <footer className="statusbar">
-            <span role="status" aria-live="polite">{pendingImageOperations > 0 ? <><span className="image-throbber" aria-hidden="true" />Processing images...</> : <><span className="status-led" aria-hidden="true" />{imageImportStatus ?? "Ready"}</>}</span>
+            <span role="status" aria-live="polite">{pendingImageOperations > 0 ? <><span className="image-throbber" aria-hidden="true" />Processing images...</> : <><span className="status-led" aria-hidden="true" />{localStorageError ?? imageImportStatus ?? "Ready"}</>}</span>
           </footer>
         </section>
 

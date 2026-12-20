@@ -22,6 +22,10 @@ npm run test:e2e:brave
 
 The E2E matrix includes Brave when it is installed in a common system location. If auto-detection does not find it, set `BRAVE_EXECUTABLE_PATH` to the browser executable before running the tests.
 
+## Local Persistence
+
+The current project and its imported images and fonts are automatically stored in this browser and restored after a refresh. Undo history and the current selection are not restored. Browser storage can be cleared or limited, and different browsers or devices do not share it. Use Save project to download a `.maproj` backup. If multiple tabs edit the app, the latest local save wins.
+
 ## Deployment
 
 Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.
@@ -32,7 +36,7 @@ Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions
 - `src/editor`: versioned project document, validation, and editor commands. This layer has no React or Konva dependency.
 - `src/canvas`: Konva rendering surface, kept separate from document state.
 - `src/assets`: in-memory image asset storage boundary.
-- `src/project-file`: ZIP archive read/write and project validation.
+- `src/project-file`: ZIP archive read/write, browser-local persistence, and project validation.
 
 The initial document has one visible layer, project style defaults, an asset manifest, and an optional scale. Fonts can be added under Project Settings and selected on any label. Project archives store JSON separately from referenced WebP images and imported font bytes. Continue implementation against `project.md` and `technical-architecture.md`.
 
