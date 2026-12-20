@@ -93,7 +93,7 @@ export default function App() {
         const typeName = object.type[0].toUpperCase() + object.type.slice(1);
         const fallbackName = `${typeName} ${typeCounts[object.type]}`;
         const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
-        const name = labelText.trim() || fallbackName;
+        const name = labelText.trim() || (object.type === "image" ? object.name?.trim() : undefined) || fallbackName;
         return { object, name };
       });
     return { layer, objects };
@@ -1000,6 +1000,7 @@ export default function App() {
               </div>
             ) : selectedImage ? (
               <div className="properties-form">
+                <TextInput label="Name" aria-label="Image name" value={selectedImage.name ?? document.assets.find((asset) => asset.id === selectedImage.assetId)?.name ?? "Image"} onChange={(event) => execute({ type: "object.update", objectId: selectedImage.id, updates: { name: event.currentTarget.value } })} />
                 <div className="property-row">
                   <NumericInput label="X" aria-label="Image position X" step="1" value={selectedImage.position.x} onChange={(event) => updateImagePosition(selectedImage.id, "x", event.currentTarget.value)} />
                   <NumericInput label="Y" aria-label="Image position Y" step="1" value={selectedImage.position.y} onChange={(event) => updateImagePosition(selectedImage.id, "y", event.currentTarget.value)} />

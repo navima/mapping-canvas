@@ -281,6 +281,7 @@ describe("project document foundation", () => {
     const image = {
       id: "image-1",
       type: "image" as const,
+      name: "World map.png",
       layerId: project.layers[0].id,
       position: { x: 25, y: 40 },
       rotation: 0,
@@ -296,5 +297,8 @@ describe("project document foundation", () => {
 
     expect(result.assets).toEqual([asset]);
     expect(result.objects).toEqual([image]);
+    const renamed = applyCommand(result, { type: "object.update", objectId: image.id, updates: { name: "Atlas" } });
+    expect(renamed.objects[0]).toMatchObject({ name: "Atlas" });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(renamed))).objects[0]).toMatchObject({ name: "Atlas" });
   });
 });

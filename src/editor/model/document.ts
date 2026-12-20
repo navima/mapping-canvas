@@ -42,6 +42,7 @@ const objectBaseSchema = z.object({
 
 const imageSchema = objectBaseSchema.extend({
   type: z.literal("image"),
+  name: z.string().optional(),
   assetId: z.string().min(1),
   width: z.number().positive().finite(),
   height: z.number().positive().finite(),

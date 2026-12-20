@@ -1,6 +1,7 @@
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
+  name?: string;
   layerId?: string;
   position?: Point;
   rotation?: number;

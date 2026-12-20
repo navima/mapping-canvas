@@ -1612,6 +1612,11 @@ test("drops a PNG, embeds it as WebP, renders it, and exposes image properties",
   const imageRow = page.getByRole("button", { name: "Image 1, image, Images" });
   await expect(imageRow).toBeVisible();
   await imageRow.click();
+  const imageName = page.getByRole("textbox", { name: "Image name" });
+  await expect(imageName).toHaveValue("overlay.png");
+  await imageName.fill("World atlas");
+  await expect(imageName).toHaveValue("World atlas");
+  await expect(page.getByRole("button", { name: "World atlas, image, Images" })).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("48");
   await expect(page.getByRole("spinbutton", { name: "Image height" })).toHaveValue("32");
 
