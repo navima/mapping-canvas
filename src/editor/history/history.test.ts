@@ -3,6 +3,23 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("reorders objects within a layer as one undoable command", () => {
+    const project = createProject();
+    const base = { type: "label" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 3, styleOverrides: {}, text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const };
+    const objects = [{ ...base, id: "first" }, { ...base, id: "second" }, { ...base, id: "third", zOrder: -1 }, { ...base, id: "other", layerId: project.layers[0].id }];
+    const initial = createEditorState({ ...project, objects });
+    const reordered = editorReducer(initial, { type: "execute", command: { type: "object.reorder", objectId: "third", targetId: "first", position: "before" } });
+    expect(reordered.document.objects.filter((object) => object.layerId === base.layerId).sort((left, right) => right.zOrder - left.zOrder).map((object) => object.id)).toEqual(["third", "first", "second"]);
+    expect(reordered.document.objects.find((object) => object.id === "other")).toEqual(objects[3]);
+    expect(editorReducer(reordered, { type: "undo" }).document).toEqual(initial.document);
+    expect(editorReducer(editorReducer(reordered, { type: "undo" }), { type: "redo" }).document).toEqual(reordered.document);
+    expect(editorReducer(reordered, { type: "execute", command: { type: "object.reorder", objectId: "third", targetId: "other", position: "before" } })).toBe(reordered);
+    expect(editorReducer(reordered, { type: "execute", command: { type: "object.reorder", objectId: "third", targetId: "first", position: "before" } })).toBe(reordered);
+    const sparse = createEditorState({ ...project, objects: [{ ...objects[0], zOrder: 20 }, { ...objects[1], zOrder: 5 }, objects[2], objects[3]] });
+    const sparseReordered = editorReducer(sparse, { type: "execute", command: { type: "object.reorder", objectId: "third", targetId: "first", position: "before" } });
+    expect(sparseReordered.document.objects.slice(0, 3).map((object) => object.zOrder)).toEqual([5, -1, 20]);
+  });
+
   it("undoes and redoes mask strokes without retaining superseded mask assets", () => {
     const project = createProject();
     const imageAsset = { id: "image", mediaType: "image/webp" as const, width: 10, height: 10 };

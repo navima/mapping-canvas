@@ -47,6 +47,7 @@ export type EditorCommand =
   | { type: "label-background.add"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
+  | { type: "object.reorder"; objectId: string; targetId: string; position: "before" | "after" }
   | { type: "font.add"; font: ProjectFont }
   | { type: "font.remove"; fontId: string }
   | { type: "label-default.update"; updates: LabelStyle }
@@ -214,6 +215,23 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       assets: [...document.assets, command.asset],
       objects: document.objects.map((item) => item.id === object.id ? { ...object, assetId: command.asset.id } : item),
     });
+  }
+
+  if (command.type === "object.reorder") {
+    const object = document.objects.find((item) => item.id === command.objectId);
+    const target = document.objects.find((item) => item.id === command.targetId);
+    if (!object || !target) throw new Error("Unknown object in reorder");
+    if (object.layerId !== target.layerId || object.id === target.id) return document;
+    const ordered = document.objects.filter((item) => item.layerId === object.layerId).sort((left, right) => right.zOrder - left.zOrder);
+    const originalIds = ordered.map((item) => item.id);
+    const originalZOrders = ordered.map((item) => item.zOrder);
+    ordered.splice(ordered.findIndex((item) => item.id === object.id), 1);
+    const targetIndex = ordered.findIndex((item) => item.id === target.id);
+    ordered.splice(targetIndex + (command.position === "after" ? 1 : 0), 0, object);
+    if (ordered.every((item, index) => item.id === originalIds[index])) return document;
+    const hasUniqueZOrders = new Set(originalZOrders).size === originalZOrders.length;
+    const zOrders = new Map(ordered.map((item, index) => [item.id, hasUniqueZOrders ? originalZOrders[index] : ordered.length - index - 1]));
+    return parseProjectDocument({ ...document, objects: document.objects.map((item) => zOrders.has(item.id) ? { ...item, zOrder: zOrders.get(item.id)! } : item) });
   }
 
   if (command.type === "object.update") {

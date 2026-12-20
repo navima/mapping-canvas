@@ -563,6 +563,46 @@ test("double-clicking a region fits its world-space geometry", async ({ page }) 
   await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.min(viewport!.width * 0.8 / 140, viewport!.height * 0.8 / 120), 4);
 });
 
+test("drag reorders objects and their canvas stacking with undo and redo", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const name of ["North Alpha", "South Beta", "North Gamma"]) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 220, y: 170 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  const list = page.getByRole("list", { name: "Objects in Labels" });
+  const names = () => list.locator(".object-row-name").allTextContents();
+  const alpha = page.getByRole("button", { name: "North Alpha, label, Labels" });
+  const beta = page.getByRole("button", { name: "South Beta, label, Labels" });
+  const gamma = page.getByRole("button", { name: "North Gamma, label, Labels" });
+  await expect.poll(names).toEqual(["North Gamma", "South Beta", "North Alpha"]);
+  await alpha.dragTo(gamma, { targetPosition: { x: 20, y: 4 } });
+  await expect.poll(names).toEqual(["North Alpha", "North Gamma", "South Beta"]);
+  await alpha.click();
+  await expect(page.getByRole("spinbutton", { name: "Z-order" })).toHaveValue("2");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 222, y: 175 } });
+  await expect(alpha).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(names).toEqual(["North Gamma", "South Beta", "North Alpha"]);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(names).toEqual(["North Alpha", "North Gamma", "South Beta"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("searchbox", { name: "Search objects" }).fill("North");
+  await alpha.dragTo(gamma, { targetPosition: { x: 20, y: 4 } });
+  await expect.poll(names).toEqual(["North Alpha", "North Gamma"]);
+  await page.getByRole("searchbox", { name: "Search objects" }).clear();
+  await expect.poll(names).toEqual(["North Alpha", "North Gamma", "South Beta"]);
+  await beta.click();
+  await page.getByRole("combobox", { name: "Object layer" }).selectOption({ label: "Images" });
+  const movedBeta = page.getByRole("button", { name: "South Beta, label, Images" });
+  await movedBeta.dragTo(alpha, { targetPosition: { x: 20, y: 4 } });
+  await expect(movedBeta).toBeVisible();
+  await expect.poll(names).toEqual(["North Alpha", "North Gamma"]);
+});
+
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

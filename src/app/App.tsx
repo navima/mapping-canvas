@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
@@ -56,6 +56,8 @@ export default function App() {
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
+  const draggedObject = useRef<{ id: string; layerId: string } | null>(null);
+  const [objectDropTarget, setObjectDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [maskBrush, setMaskBrush] = useState<MaskBrush>({ mode: "erase", shape: "circle", size: 50, hardness: 1 });
   const [maskBusy, setMaskBusy] = useState(false);
@@ -1069,12 +1071,43 @@ export default function App() {
                     <h3 className="object-group-title">{layer.name}</h3>
                     <ul className="object-items" aria-label={`Objects in ${layer.name}`}>
                       {objects.map(({ object, name }) => (
-                        <li className="object-list-entry" key={object.id}>
+                        <li
+                          className={`object-list-entry ${objectDropTarget?.id === object.id ? `drop-${objectDropTarget.position}` : ""}`}
+                          key={object.id}
+                          onDragOver={(event) => {
+                            if (!draggedObject.current || draggedObject.current.layerId !== layer.id || draggedObject.current.id === object.id) return;
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = "move";
+                            const bounds = event.currentTarget.getBoundingClientRect();
+                            const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+                            setObjectDropTarget((current) => current?.id === object.id && current.position === position ? current : { id: object.id, position });
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setObjectDropTarget(null);
+                          }}
+                          onDrop={(event) => {
+                            const dragged = draggedObject.current;
+                            if (!dragged || dragged.layerId !== layer.id || dragged.id === object.id) return;
+                            event.preventDefault();
+                            const bounds = event.currentTarget.getBoundingClientRect();
+                            execute({ type: "object.reorder", objectId: dragged.id, targetId: object.id, position: event.clientY < bounds.top + bounds.height / 2 ? "before" : "after" });
+                            draggedObject.current = null;
+                            setObjectDropTarget(null);
+                          }}
+                        >
                           <button
                             className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
                             type="button"
                             aria-label={`${name}, ${object.type}, ${layer.name}`}
                             aria-pressed={selectedObjectId === object.id}
+                            draggable
+                            title="Drag to reorder within this layer"
+                            onDragStart={(event) => {
+                              draggedObject.current = { id: object.id, layerId: layer.id };
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("text/plain", object.id);
+                            }}
+                            onDragEnd={() => { draggedObject.current = null; setObjectDropTarget(null); }}
                             onClick={() => {
                               setActiveTool("select");
                               selectObject(object.id);
@@ -1086,6 +1119,7 @@ export default function App() {
                               setFocusRequest({ objectId: object.id, requestId: focusRequestSequence.current });
                             }}
                           >
+                            <GripVertical className="object-drag-handle" size={14} aria-hidden="true" />
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
                             <span className="object-row-type">{object.type}</span>
