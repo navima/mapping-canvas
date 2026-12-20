@@ -7,11 +7,18 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { getAreaGeometry, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
 const measurementScreenEpsilon = 15;
+const areaFillFadeStartCoverage = 0.1;
+const areaFillFadeEndCoverage = 0.5;
+
+function getAreaFillOpacity(opacity: number, coverage: number): number {
+  const fade = Math.max(0, Math.min(1, (areaFillFadeEndCoverage - coverage) / (areaFillFadeEndCoverage - areaFillFadeStartCoverage)));
+  return opacity * fade;
+}
 
 function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSize: number, background: LabelBackground | null) {
   const padding = getLabelPadding(fontSize);
@@ -804,12 +811,14 @@ export default function CanvasViewport({
                 const selected = selectedObjectId === object.id;
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
                 const areaLabel = object.type === "area" ? (draftText?.objectId === object.id ? draftText.text : object.label) : undefined;
-                const areaCenter = areaLabel ? getAreaGeometry(Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })), smoothness).center : null;
+                const areaPoints = object.type === "area" ? Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })) : [];
+                const areaCenter = areaLabel ? getAreaGeometry(areaPoints, smoothness).center : null;
+                const areaFillCoverage = object.type === "area" ? getAreaViewportCoverage(areaPoints, smoothness, position, object.rotation, camera, size) : 0;
                 return (
                   <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} opacity={object.opacity} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
                         {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                         {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}

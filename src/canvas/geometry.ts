@@ -2,8 +2,8 @@ import { Path } from "konva/lib/shapes/Path";
 import { Line } from "konva/lib/shapes/Line";
 import type { Point } from "../editor/model/document";
 
-export function getAreaGeometry(points: Point[], smoothness: number): { area: number; center: Point } {
-  if (points.length === 0) return { area: 0, center: { x: 0, y: 0 } };
+function getAreaOutline(points: Point[], smoothness: number): Point[] {
+  if (points.length === 0) return [];
   const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), closed: true, tension: smoothness });
   const tensionPoints: number[] = smoothness && points.length > 2 ? line.getTensionPoints() : [];
   const curved = tensionPoints.length === points.length * 6;
@@ -19,6 +19,67 @@ export function getAreaGeometry(points: Point[], smoothness: number): { area: nu
         : start);
     }
   }
+  return outline;
+}
+
+function getPolygonArea(points: Point[]): number {
+  if (points.length < 3) return 0;
+  let twiceArea = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const current = points[index];
+    const next = points[(index + 1) % points.length];
+    twiceArea += current.x * next.y - next.x * current.y;
+  }
+  return Math.abs(twiceArea) / 2;
+}
+
+function clipPolygonAtBoundary(points: Point[], axis: "x" | "y", boundary: number, keepGreater: boolean): Point[] {
+  if (points.length === 0) return [];
+  const isInside = (point: Point) => keepGreater ? point[axis] >= boundary : point[axis] <= boundary;
+  const clipped: Point[] = [];
+  let previous = points[points.length - 1];
+  for (const current of points) {
+    const previousInside = isInside(previous);
+    const currentInside = isInside(current);
+    if (previousInside !== currentInside) {
+      const fraction = (boundary - previous[axis]) / (current[axis] - previous[axis]);
+      clipped.push({
+        x: previous.x + (current.x - previous.x) * fraction,
+        y: previous.y + (current.y - previous.y) * fraction,
+      });
+    }
+    if (currentInside) clipped.push(current);
+    previous = current;
+  }
+  return clipped;
+}
+
+export function getAreaViewportCoverage(
+  points: Point[],
+  smoothness: number,
+  position: Point,
+  rotation: number,
+  camera: { x: number; y: number; scale: number },
+  viewport: { width: number; height: number },
+): number {
+  if (viewport.width <= 0 || viewport.height <= 0) return 0;
+  const radians = rotation * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  let visibleOutline = getAreaOutline(points, smoothness).map((point) => ({
+    x: camera.x + (position.x + point.x * cosine - point.y * sine) * camera.scale,
+    y: camera.y + (position.y + point.x * sine + point.y * cosine) * camera.scale,
+  }));
+  visibleOutline = clipPolygonAtBoundary(visibleOutline, "x", 0, true);
+  visibleOutline = clipPolygonAtBoundary(visibleOutline, "x", viewport.width, false);
+  visibleOutline = clipPolygonAtBoundary(visibleOutline, "y", 0, true);
+  visibleOutline = clipPolygonAtBoundary(visibleOutline, "y", viewport.height, false);
+  return Math.min(1, getPolygonArea(visibleOutline) / (viewport.width * viewport.height));
+}
+
+export function getAreaGeometry(points: Point[], smoothness: number): { area: number; center: Point } {
+  if (points.length === 0) return { area: 0, center: { x: 0, y: 0 } };
+  const outline = getAreaOutline(points, smoothness);
   let twiceArea = 0;
   let centerX = 0;
   let centerY = 0;

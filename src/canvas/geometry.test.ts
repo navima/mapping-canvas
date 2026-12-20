@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, nearestGeometrySegment } from "./geometry";
 
 describe("area geometry", () => {
   const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
@@ -20,6 +20,14 @@ describe("area geometry", () => {
 
   it("handles degenerate geometry", () => {
     expect(getAreaGeometry([{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }], 0)).toEqual({ area: 0, center: { x: 2, y: 2 } });
+  });
+
+  it("measures the portion of an Area visible in the viewport", () => {
+    const camera = { x: 0, y: 0, scale: 1 };
+    const viewport = { width: 100, height: 100 };
+    expect(getAreaViewportCoverage(square, 0, { x: 0, y: 0 }, 0, camera, viewport)).toBe(1);
+    expect(getAreaViewportCoverage(square, 0, { x: 50, y: 0 }, 0, camera, viewport)).toBe(0.5);
+    expect(getAreaViewportCoverage(square, 0, { x: 101, y: 0 }, 0, camera, viewport)).toBe(0);
   });
 });
 
