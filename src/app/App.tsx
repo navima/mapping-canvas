@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
-import { getAreaGeometry } from "../canvas/geometry";
+import { getAreaGeometry, getPathLength } from "../canvas/geometry";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
@@ -26,6 +26,15 @@ function formatArea(area: number, scale: { canvasDistance: number; meters: numbe
   const value = squareMeters === null ? area : squareMeters >= 1000000 ? squareMeters / 1000000 : squareMeters;
   const unit = squareMeters === null ? "canvas units²" : squareMeters >= 1000000 ? "km²" : "m²";
   return `${Number(value.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 })} ${unit}`;
+}
+
+function formatLength(length: number, scale: { canvasDistance: number; meters: number } | null): string {
+  const meters = scale ? length * scale.meters / scale.canvasDistance : null;
+  if (meters === null) return `${Number(length.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 })} canvas units`;
+  if (meters >= 1000) return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km`;
+  if (meters >= 1) return `${meters.toLocaleString(undefined, { maximumFractionDigits: 2 })} m`;
+  if (meters >= 0.01) return `${(meters * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })} cm`;
+  return `${(meters * 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} mm`;
 }
 
 function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
@@ -1024,6 +1033,7 @@ export default function App() {
             ) : selectedPath ? (
               <div className="properties-form">
                 <TextInput label="Label" aria-label="Path label" value={selectedPath.label ?? ""} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { label: event.currentTarget.value || undefined } })} />
+                <div className="property-field"><span>Length</span><output aria-label="Path length">{formatLength(getPathLength(selectedPath.points, smoothnessDraft?.objectId === selectedPath.id ? smoothnessDraft.smoothness : selectedPath.smoothness), document.scale)}</output></div>
                 <DropdownInput label="Archetype" aria-label="Path label archetype" value={selectedPath.labelArchetypeId ?? "default"} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { labelArchetypeId: event.currentTarget.value, labelStyle: {} } })}>{(document.labelArchetypes ?? []).map((archetype) => <option key={archetype.id} value={archetype.id}>{archetype.name}</option>)}</DropdownInput>
                 <DropdownInput label="Font" aria-label="Path label font" reset={pathLabelReset("fontFamily", "font")} value={selectedPathLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedPath.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</DropdownInput>
                 <NumericInput label="Font size" aria-label="Path label font size" reset={pathLabelReset("fontSize", "font size")} key={`${selectedPath.id}-label-size-${selectedPathLabelStyle!.fontSize}`} min="0" step="any" defaultValue={selectedPathLabelStyle!.fontSize} onDragPreview={(value) => { updateLabelFontSize(selectedPath.id, value); }} onBlur={(event) => { if (!updateLabelFontSize(selectedPath.id, event.currentTarget.value)) event.currentTarget.value = String(selectedPathLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />

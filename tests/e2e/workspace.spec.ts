@@ -256,6 +256,7 @@ test("double-clicking a path fits its world-space geometry", async ({ page }) =>
   await page.getByRole("button", { name: "Draw road" }).click();
   await canvas.click({ position: { x: 200, y: 300 } });
   await canvas.dblclick({ position: { x: 400, y: 300 } });
+  await expect(page.getByLabel("Path length")).toHaveText("200 canvas units");
   await page.getByRole("textbox", { name: "Path label", exact: true }).fill("A long road label");
   const viewport = await canvas.boundingBox();
   expect(viewport).not.toBeNull();

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+
+describe("path geometry", () => {
+  it("measures straight and smoothed paths", () => {
+    expect(getPathLength([{ x: 0, y: 0 }, { x: 300, y: 400 }], 0)).toBe(500);
+    expect(getPathLength([{ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 200, y: 0 }], 0.5)).toBeGreaterThan(200);
+  });
+});
 
 describe("area geometry", () => {
   it("creates text paths that follow straight and smoothed path geometry", () => {

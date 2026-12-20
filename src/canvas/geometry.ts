@@ -127,6 +127,12 @@ function sampleOpenPath(points: Point[], smoothness: number, samplesPerSegment =
   return samples;
 }
 
+export function getPathLength(points: Point[], smoothness: number): number {
+  const samples = sampleOpenPath(points, smoothness);
+  const distances = getPathDistances(samples);
+  return distances[distances.length - 1] ?? 0;
+}
+
 function getPathDistances(points: Point[]): number[] {
   const distances = [0];
   for (let index = 1; index < points.length; index += 1) {
