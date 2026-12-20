@@ -3,6 +3,20 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("undoes and redoes mask strokes without retaining superseded mask assets", () => {
+    const project = createProject();
+    const imageAsset = { id: "image", mediaType: "image/webp" as const, width: 10, height: 10 };
+    const image = { id: "object", type: "image" as const, layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, assetId: imageAsset.id, width: 10, height: 10, opacity: 1 };
+    const initial = createEditorState({ ...project, assets: [imageAsset], objects: [image] });
+    const first = { id: "mask-1", mediaType: "image/webp" as const, width: 10, height: 10 };
+    const second = { ...first, id: "mask-2" };
+    const painted = editorReducer(initial, { type: "execute", command: { type: "image.mask", objectId: image.id, asset: first } });
+    const repainted = editorReducer(painted, { type: "execute", command: { type: "image.mask", objectId: image.id, asset: second } });
+    expect(repainted.document.assets).toEqual([imageAsset, second]);
+    const undone = editorReducer(repainted, { type: "undo" });
+    expect(undone.document).toEqual(painted.document);
+    expect(editorReducer(undone, { type: "redo" }).document).toEqual(repainted.document);
+  });
   it("undoes layer creation, edits, ordering, and object membership", () => {
     const project = createProject();
     const label = {

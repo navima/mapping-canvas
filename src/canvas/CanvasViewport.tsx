@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
-import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
+import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
+import { imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
 import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
@@ -101,7 +102,7 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height, font
   );
 }
 
-type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
+type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
@@ -182,6 +183,9 @@ type CanvasViewportProps = {
   readOnly?: boolean;
   fitRequest?: number;
   selectedObjectId: string | null;
+  maskBrush: MaskBrush;
+  maskBusy: boolean;
+  onPaintMask: (image: ImageObject, points: Point[], brush: MaskBrush) => void;
   focusRequest: { objectId: string; requestId: number } | null;
   draftText: { objectId: string; text: string } | null;
   draftRotation: { objectId: string; rotation: number } | null;
@@ -206,6 +210,9 @@ export default function CanvasViewport({
   readOnly = false,
   fitRequest,
   selectedObjectId,
+  maskBrush,
+  maskBusy,
+  onPaintMask,
   focusRequest,
   draftText,
   draftRotation,
@@ -227,6 +234,7 @@ export default function CanvasViewport({
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [pointerPosition, setPointerPosition] = useState<Point | null>(null);
+  const [maskPreview, setMaskPreview] = useState<{ image: ImageObject; points: Point[]; brush: MaskBrush } | null>(null);
   const [draftGeometry, setDraftGeometry] = useState<{ kind: "road" | "river" | "region"; points: Point[]; cursor: Point } | null>(null);
   const draftGeometryRef = useRef<typeof draftGeometry>(null);
   const [vertexPreview, setVertexPreview] = useState<{ objectId: string; index: number; point: Point } | null>(null);
@@ -236,6 +244,7 @@ export default function CanvasViewport({
   const objectRefs = useRef(new Map<string, KonvaGroup>());
   const worldGroupRef = useRef<KonvaGroup | null>(null);
   const interactionRef = useRef<PointerInteraction | null>(null);
+  const maskStrokeRef = useRef<{ pointerId: number; image: ImageObject; points: Point[]; brush: MaskBrush } | null>(null);
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
   const cameraRef = useRef(camera);
@@ -467,6 +476,8 @@ export default function CanvasViewport({
             projectAnchor: screenToProject(midpoint, camera),
           };
           interactionRef.current = null;
+          maskStrokeRef.current = null;
+          setMaskPreview(null);
           setDragPreview(null);
           setIsPanning(false);
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -474,9 +485,18 @@ export default function CanvasViewport({
         }
       }
     }
-    if (pinchRef.current || interactionRef.current) return;
+    if (pinchRef.current || interactionRef.current || maskStrokeRef.current) return;
 
     const projectPosition = toProjectPosition(screenPosition);
+    if (interactionTool === "mask") {
+      const image = document.objects.find((object) => object.id === selectedObjectId);
+      if (readOnly || maskBusy || image?.type !== "image" || image.visible === false || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return;
+      const local = imageLocalPoint(image, projectPosition);
+      maskStrokeRef.current = { pointerId: event.pointerId, image, points: [local], brush: maskBrush };
+      setMaskPreview({ image, points: [local], brush: maskBrush });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     const measurementMode = middleButtonMeasure ? "middle" : interactionTool === "measure" ? "tool" : null;
     const existingPoints = measurementMode === "tool" && measurement?.active
       ? measurement.points
@@ -540,6 +560,12 @@ export default function CanvasViewport({
     }
 
     const interaction = interactionRef.current;
+    const maskStroke = maskStrokeRef.current;
+    if (maskStroke?.pointerId === event.pointerId) {
+      maskStroke.points.push(imageLocalPoint(maskStroke.image, toProjectPosition(position)));
+      setMaskPreview({ image: maskStroke.image, points: [...maskStroke.points], brush: maskStroke.brush });
+      return;
+    }
     if (!interaction) {
       if (activeTool === "road" || activeTool === "river" || activeTool === "region") {
         updateDraftGeometry(activeTool, toProjectPosition(position), false);
@@ -603,12 +629,23 @@ export default function CanvasViewport({
       activeTouchPointersRef.current.delete(event.pointerId);
       pinchRef.current = null;
       interactionRef.current = null;
+      maskStrokeRef.current = null;
+      setMaskPreview(null);
       setDragPreview(null);
       setIsPanning(false);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       return;
     }
     if (event.pointerType === "touch") activeTouchPointersRef.current.delete(event.pointerId);
+    const maskStroke = maskStrokeRef.current;
+    if (maskStroke?.pointerId === event.pointerId) {
+      maskStroke.points.push(imageLocalPoint(maskStroke.image, toProjectPosition(getCanvasPosition(event))));
+      maskStrokeRef.current = null;
+      setMaskPreview(null);
+      if (maskStrokeMayTouchImage(maskStroke.image, maskStroke.points, maskStroke.brush.size)) onPaintMask(maskStroke.image, maskStroke.points, maskStroke.brush);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
     const interaction = interactionRef.current;
     if (!interaction || interaction.pointerId !== event.pointerId) return;
 
@@ -692,6 +729,7 @@ export default function CanvasViewport({
   }
 
   function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    if (maskStrokeRef.current?.pointerId === event.pointerId) { maskStrokeRef.current = null; setMaskPreview(null); }
     if (event.pointerType === "touch") activeTouchPointersRef.current.delete(event.pointerId);
     if (pinchRef.current) {
       pinchRef.current = null;
@@ -1116,6 +1154,17 @@ export default function CanvasViewport({
                   )}
                 </Group>
               )}
+              {maskPreview && <Group x={maskPreview.image.position.x + maskPreview.image.width / 2} y={maskPreview.image.position.y + maskPreview.image.height / 2} offsetX={maskPreview.image.width / 2} offsetY={maskPreview.image.height / 2} rotation={maskPreview.image.rotation} clipX={0} clipY={0} clipWidth={maskPreview.image.width} clipHeight={maskPreview.image.height} listening={false} opacity={0.35}>
+                <Line points={maskPreview.points.flatMap((point) => [point.x, point.y])} stroke={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} strokeWidth={maskPreview.brush.size} lineCap={maskPreview.brush.shape === "circle" ? "round" : "square"} lineJoin="round" />
+                {maskPreview.points.length === 1 && (maskPreview.brush.shape === "circle" ? <Circle x={maskPreview.points[0].x} y={maskPreview.points[0].y} radius={maskPreview.brush.size / 2} fill={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} /> : <Rect x={maskPreview.points[0].x - maskPreview.brush.size / 2} y={maskPreview.points[0].y - maskPreview.brush.size / 2} width={maskPreview.brush.size} height={maskPreview.brush.size} fill={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} />)}
+              </Group>}
+              {activeTool === "mask" && pointerPosition && selectedObjectId && (() => {
+                const image = document.objects.find((object) => object.id === selectedObjectId);
+                if (image?.type !== "image" || image.visible === false || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return null;
+                return <Group x={pointerPosition.x} y={pointerPosition.y} rotation={image.rotation} listening={false}>
+                  {maskBrush.shape === "circle" ? <Circle radius={maskBrush.size / 2} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} /> : <Rect x={-maskBrush.size / 2} y={-maskBrush.size / 2} width={maskBrush.size} height={maskBrush.size} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} />}
+                </Group>;
+              })()}
             </Group>
           </Layer>
         </Stage>

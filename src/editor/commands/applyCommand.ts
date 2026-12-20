@@ -42,6 +42,7 @@ export type EditorCommand =
   | { type: "object.add"; object: CanvasObject }
   | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
+  | { type: "image.mask"; objectId: string; asset: ProjectAsset | null }
   | { type: "asset.remove"; assetId: string }
   | { type: "label-background.add"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
@@ -190,6 +191,18 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     });
   }
 
+  if (command.type === "image.mask") {
+    const object = document.objects.find((item) => item.id === command.objectId);
+    if (!object || object.type !== "image") throw new Error(`Unknown image: ${command.objectId}`);
+    if (command.asset && document.assets.some((asset) => asset.id === command.asset!.id)) throw new Error(`Asset already exists: ${command.asset.id}`);
+    const next = {
+      ...document,
+      assets: command.asset ? [...document.assets, command.asset] : document.assets,
+      objects: document.objects.map((item) => item.id === object.id ? { ...object, maskAssetId: command.asset?.id } : item),
+    };
+    return parseProjectDocument({ ...next, assets: next.assets.filter((asset) => asset.id !== object.maskAssetId || isAssetReferenced(next, asset.id)) });
+  }
+
   if (command.type === "image.replace") {
     const object = document.objects.find((item) => item.id === command.objectId);
     if (!object || object.type !== "image") throw new Error(`Unknown image: ${command.objectId}`);
@@ -225,8 +238,10 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     throw new Error(`Unknown object: ${command.objectId}`);
   }
 
-  return parseProjectDocument({
+  const removed = document.objects.find((object) => object.id === command.objectId);
+  const next = {
     ...document,
     objects: document.objects.filter((object) => object.id !== command.objectId),
-  });
+  };
+  return parseProjectDocument({ ...next, assets: removed?.type === "image" && removed.maskAssetId ? next.assets.filter((asset) => asset.id !== removed.maskAssetId || isAssetReferenced(next, asset.id)) : next.assets });
 }

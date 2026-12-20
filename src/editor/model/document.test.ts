@@ -4,6 +4,18 @@ import { createProject } from "./createProject";
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("validates image mask references and protects referenced masks", () => {
+    const project = createProject();
+    const asset = { id: "image", mediaType: "image/webp" as const, width: 10, height: 10 };
+    const mask = { id: "mask", mediaType: "image/webp" as const, width: 10, height: 10 };
+    const image = { id: "image-object", type: "image" as const, layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, assetId: asset.id, width: 10, height: 10, opacity: 1 };
+    expect(() => parseProjectDocument({ ...project, assets: [asset], objects: [{ ...image, maskAssetId: mask.id }] })).toThrow("Unknown mask asset");
+    const withMask = applyCommand(parseProjectDocument({ ...project, assets: [asset], objects: [image] }), { type: "image.mask", objectId: image.id, asset: mask });
+    expect(isAssetReferenced(withMask, mask.id)).toBe(true);
+    expect(() => applyCommand(withMask, { type: "asset.remove", assetId: mask.id })).toThrow("Asset is referenced");
+    expect(applyCommand(withMask, { type: "image.mask", objectId: image.id, asset: null }).assets).toEqual([asset]);
+    expect(applyCommand(withMask, { type: "object.remove", objectId: image.id }).assets).toEqual([asset]);
+  });
   it("validates, resolves, and preserves area label styles and references", () => {
     const project = createProject();
     const area = { id: "area-style", type: "area", layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000", label: "Meadow", labelStyle: { fontFamily: "project-font-one", color: "#ff0000", background: { type: "asset", assetId: "tile" } } };

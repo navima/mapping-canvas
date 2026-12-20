@@ -26,6 +26,8 @@ The E2E matrix includes Brave when it is installed in a common system location. 
 
 The current project and its imported images and fonts are automatically stored in this browser and restored after a refresh. Undo history and the current selection are not restored. Browser storage can be cleared or limited, and different browsers or devices do not share it. Use Save project to download a `.maproj` backup. If multiple tabs edit the app, the latest local save wins.
 
+Select an image and choose Paint image mask to hide or restore parts of it. The image properties provide circular and square brushes, size, hardness, and a Clear mask action. Masks are non-destructive, saved with the project, and each completed stroke is undoable.
+
 ## Deployment
 
 Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.

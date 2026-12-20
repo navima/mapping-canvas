@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Search, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getAreaGeometry, getPathLength } from "../canvas/geometry";
+import { paintImageMask, type MaskBrush } from "../canvas/imageMask";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
@@ -14,7 +15,7 @@ import { readProjectArchive, writeProjectArchive } from "../project-file/archive
 import { readLocalProject, saveLocalProject } from "../project-file/localProject";
 import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
-type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure";
+type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 const maxRemoteProjectSize = 100 * 1024 * 1024;
 
@@ -55,6 +56,9 @@ export default function App() {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [maskBrush, setMaskBrush] = useState<MaskBrush>({ mode: "erase", shape: "circle", size: 50, hardness: 1 });
+  const [maskBusy, setMaskBusy] = useState(false);
+  const maskBusyRef = useRef(false);
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [isLabelArchetypesOpen, setIsLabelArchetypesOpen] = useState(false);
   const [collapsedArchetypeIds, setCollapsedArchetypeIds] = useState<Set<string>>(() => new Set());
@@ -147,11 +151,12 @@ export default function App() {
         const key = event.key.toLowerCase();
         if (key === "s") {
           event.preventDefault();
-          void saveProjectRef.current();
+          if (!maskBusyRef.current) void saveProjectRef.current();
           return;
         }
         if (!isEditable && (key === "z" || key === "y")) {
           event.preventDefault();
+          if (maskBusyRef.current) return;
           if (key === "y" || event.shiftKey) dispatch({ type: "redo" });
           else dispatch({ type: "undo" });
           return;
@@ -180,6 +185,27 @@ export default function App() {
   function execute(command: EditorCommand) {
     if (isNumericPreview.current) setNumericPreview(applyCommand(document, command));
     else dispatch({ type: "execute", command });
+  }
+
+  function commitMaskStroke(image: ImageObject, points: Point[], brush: MaskBrush) {
+    const asset = document.assets.find((item) => item.id === image.assetId);
+    if (!asset || maskBusyRef.current) return;
+    maskBusyRef.current = true;
+    setMaskBusy(true);
+    void trackImageOperation(async () => {
+      try {
+        const result = await paintImageMask(image, asset, image.maskAssetId ? assetStore.get(image.maskAssetId) : undefined, points, brush);
+        const current = documentRef.current.objects.find((item) => item.id === image.id);
+        if (documentRef.current.id !== document.id || current?.type !== "image" || current.assetId !== image.assetId || current.maskAssetId !== image.maskAssetId) return;
+        assetStore.set(result.asset.id, result.data);
+        dispatch({ type: "execute", command: { type: "image.mask", objectId: image.id, asset: result.asset } });
+      } catch (error) {
+        setImageImportStatus(error instanceof Error ? error.message : "Unable to paint mask");
+      } finally {
+        maskBusyRef.current = false;
+        setMaskBusy(false);
+      }
+    });
   }
 
   function commitProjectName() {
@@ -891,6 +917,9 @@ export default function App() {
             <button className={`tool-button ${activeTool === "region" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("region")} title="Draw region" aria-label="Draw region" aria-pressed={activeTool === "region"}>
               <Shapes size={18} />
             </button>
+            <button className={`tool-button ${activeTool === "mask" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("mask")} title="Paint image mask" aria-label="Paint image mask" aria-pressed={activeTool === "mask"} disabled={!selectedImage}>
+              <Brush size={18} />
+            </button>
             <button className={`tool-button ${activeTool === "pan" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("pan")} title="Pan" aria-label="Pan" aria-pressed={activeTool === "pan"}>
               <Hand size={18} />
             </button>
@@ -901,8 +930,8 @@ export default function App() {
           <span className="rail-rule" />
           <div className="rail-bottom">
             <div className="history-actions rail-history-actions">
-              <button className="tool-button" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}><Undo2 size={18} /></button>
-              <button className="tool-button" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}><Redo2 size={18} /></button>
+              <button className="tool-button" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={maskBusy || state.past.length === 0}><Undo2 size={18} /></button>
+              <button className="tool-button" type="button" title="Redo" aria-label="Redo" onClick={() => dispatch({ type: "redo" })} disabled={maskBusy || state.future.length === 0}><Redo2 size={18} /></button>
             </div>
           </div>
         </aside>
@@ -917,6 +946,9 @@ export default function App() {
             readOnly={isMobileView}
             fitRequest={isMobileView ? fitRequest : undefined}
             selectedObjectId={isMobileView ? null : selectedObjectId}
+            maskBrush={maskBrush}
+            maskBusy={maskBusy}
+            onPaintMask={commitMaskStroke}
             focusRequest={isMobileView ? null : focusRequest}
             draftText={isMobileView ? null : textDraft}
             draftRotation={isMobileView ? null : rotationDraft}
@@ -1110,6 +1142,11 @@ export default function App() {
                   <button className={`image-ratio-toggle${preserveImageRatio ? " is-active" : ""}`} type="button" title="Preserve image ratio" aria-label="Preserve image ratio" aria-pressed={preserveImageRatio} onClick={() => setPreserveImageRatio((current) => !current)}>{preserveImageRatio ? <Link2 size={15} /> : <Link2Off size={15} />}</button>
                 </div>
                 <SliderInput label="Opacity (%)" aria-label="Image opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} />
+                <ChooserInput label="Mask brush" className="justification-control" role="group" aria-label="Mask brush mode" value={maskBrush.mode} options={[{ value: "erase", label: "Hide with mask", icon: <Eraser size={15} /> }, { value: "restore", label: "Restore with mask", icon: <Brush size={15} /> }]} onChange={(mode) => { setMaskBrush((current) => ({ ...current, mode })); setActiveTool("mask"); }} />
+                <ChooserInput label="Brush shape" className="justification-control" role="group" aria-label="Mask brush shape" value={maskBrush.shape} options={[{ value: "circle", label: "Circular brush", icon: <Circle size={15} /> }, { value: "square", label: "Square brush", icon: <Square size={15} /> }]} onChange={(shape) => setMaskBrush((current) => ({ ...current, shape }))} />
+                <SliderInput label="Brush size" aria-label="Mask brush size" min="1" max="500" step="1" value={maskBrush.size} onChange={(event) => { const size = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, size })); }} />
+                <SliderInput label="Hardness (%)" aria-label="Mask brush hardness" min="0" max="1" step="0.01" displayScale={100} value={maskBrush.hardness} onChange={(event) => { const hardness = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, hardness })); }} />
+                <button className="replace-image" type="button" disabled={!selectedImage.maskAssetId || maskBusy} onClick={() => execute({ type: "image.mask", objectId: selectedImage.id, asset: null })}><RotateCcw size={14} />Clear mask</button>
                 <span className="asset-type-note">Embedded WebP image</span>
                 <input ref={replacementInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose replacement image" hidden onChange={(event) => {
                   const file = event.currentTarget.files?.[0];

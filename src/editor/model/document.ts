@@ -45,6 +45,7 @@ const imageSchema = objectBaseSchema.extend({
   type: z.literal("image"),
   name: z.string().optional(),
   assetId: z.string().min(1),
+  maskAssetId: z.string().min(1).optional(),
   width: z.number().positive().finite(),
   height: z.number().positive().finite(),
   opacity: z.number().min(0).max(1),
@@ -217,6 +218,9 @@ const projectDocumentSchema = z.object({
     if (object.type === "image" && !assetIds.has(object.assetId)) {
       context.addIssue({ code: "custom", message: `Unknown asset id: ${object.assetId}`, path: ["objects", index, "assetId"] });
     }
+    if (object.type === "image" && object.maskAssetId && !assetIds.has(object.maskAssetId)) {
+      context.addIssue({ code: "custom", message: `Unknown mask asset id: ${object.maskAssetId}`, path: ["objects", index, "maskAssetId"] });
+    }
     if (object.type === "label" && object.fontFamily && !builtInLabelFonts.includes(object.fontFamily) && !fontIds.has(object.fontFamily)) {
       context.addIssue({ code: "custom", message: `Unknown font: ${object.fontFamily}`, path: ["objects", index, "fontFamily"] });
     }
@@ -260,7 +264,7 @@ export function isAssetReferenced(project: ProjectDocument, assetId: string): bo
   return matches(project.styles.label.background)
     || (project.labelArchetypes ?? []).some((archetype) => matches(archetype.style.background))
     || project.objects.some((object) => object.type === "image"
-      ? object.assetId === assetId
+      ? object.assetId === assetId || object.maskAssetId === assetId
       : object.type === "label" ? (matches(object.background) || matches(object.styleOverrides.background))
         : (object.type === "area" || object.type === "path") && matches(object.labelStyle?.background));
 }

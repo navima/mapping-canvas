@@ -9,6 +9,95 @@ function isBlue(pixel: number[]) {
   return pixel[0] <= 1 && pixel[1] <= 1 && pixel[2] >= 254;
 }
 
+test("paints, restores, undoes and saves selected image masks", async ({ page }) => {
+  await page.goto("/");
+  const host = page.locator("[data-canvas-host]");
+  const bounds = await host.boundingBox();
+  expect(bounds).not.toBeNull();
+  const png = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 200;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "red";
+    context.fillRect(0, 0, 200, 200);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await host.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "mask-test.png", { type: "image/png" }));
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: rect.left + 100, clientY: rect.top + 100 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const scene = host.locator("canvas").first();
+  const alpha = (x: number, y: number) => scene.evaluate((element, point) => (element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data[3], { x, y });
+  await expect.poll(() => alpha(200, 200)).toBe(255);
+  await page.getByRole("button", { name: "Paint image mask" }).click();
+  await page.getByRole("slider", { name: "Mask brush size" }).fill("80");
+  await host.click({ position: { x: 10, y: 10 } });
+  await expect(page.getByRole("button", { name: "Clear mask" })).toBeDisabled();
+  await page.mouse.move(bounds!.x + 70, bounds!.y + 150);
+  await expect.poll(() => alpha(70, 110)).toBeGreaterThan(0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(102, 150)).toBe(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => alpha(102, 150)).toBe(255);
+  await page.mouse.move(bounds!.x + 30, bounds!.y + 170);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 110, bounds!.y + 170, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(105, 170)).toBe(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => alpha(105, 170)).toBe(255);
+  await host.click({ position: { x: 200, y: 200 } });
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(200, 200)).toBe(0);
+  expect(await alpha(230, 230)).toBe(255);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => alpha(200, 200)).toBe(255);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect.poll(() => alpha(200, 200)).toBe(0);
+  await page.getByRole("button", { name: "Square brush" }).click();
+  await page.getByRole("button", { name: "Restore with mask" }).click();
+  await host.click({ position: { x: 200, y: 200 } });
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(200, 200)).toBe(255);
+  await page.getByRole("button", { name: "Hide with mask" }).click();
+  await page.getByRole("slider", { name: "Mask brush hardness" }).fill("0");
+  await host.click({ position: { x: 200, y: 200 } });
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(200, 200)).toBeLessThan(20);
+  expect(await alpha(230, 230)).toBeGreaterThan(0);
+  expect(await alpha(230, 230)).toBeLessThan(255);
+  const rotation = page.getByRole("slider", { name: "Image rotation" });
+  await rotation.fill("90");
+  await rotation.dispatchEvent("pointerup");
+  await page.getByRole("slider", { name: "Mask brush hardness" }).fill("1");
+  await page.getByRole("slider", { name: "Mask brush size" }).fill("20");
+  await page.mouse.move(bounds!.x + 150, bounds!.y + 150);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 170, bounds!.y + 150, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
+  await expect.poll(() => alpha(160, 150)).toBe(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => alpha(160, 150)).toBe(255);
+  await rotation.fill("0");
+  await rotation.dispatchEvent("pointerup");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  await page.getByRole("button", { name: "Clear mask" }).click();
+  await expect.poll(() => alpha(200, 200)).toBe(255);
+  await page.getByLabel("Open project file").setInputFiles({ name: "masked.maproj", mimeType: "application/zip", buffer: readFileSync((await download.path())!) });
+  await expect(page.getByRole("status")).toContainText("Loaded masked.maproj");
+  await expect.poll(() => alpha(200, 200)).toBeLessThan(20);
+});
+
 function canvasScale(page: Page) {
   return page.evaluate(() => {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ scaleX: () => number }> }> } }).Konva;

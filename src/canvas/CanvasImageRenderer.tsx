@@ -16,7 +16,9 @@ type CanvasImageRendererProps = {
 
 export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, scale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob; canvas: HTMLCanvasElement } | null>(null);
   const blob = assetStore.get(object.assetId);
+  const maskBlob = object.maskAssetId ? assetStore.get(object.maskAssetId) : undefined;
 
   useEffect(() => {
     if (!blob) {
@@ -38,9 +40,28 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
     };
   }, [blob, object.assetId]);
 
+  useEffect(() => {
+    if (!image || !maskBlob) return;
+    let active = true;
+    void createImageBitmap(maskBlob).then((mask) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d");
+      if (context) {
+        context.drawImage(image, 0, 0);
+        context.globalCompositeOperation = "destination-in";
+        context.drawImage(mask, 0, 0, canvas.width, canvas.height);
+        if (active) setMaskedImage({ image, mask: maskBlob, canvas });
+      }
+      mask.close();
+    });
+    return () => { active = false; };
+  }, [image, maskBlob]);
+
   return (
     <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} listening={false}>
-      {image && <KonvaImage image={image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
+      {image && (!maskBlob || (maskedImage?.image === image && maskedImage.mask === maskBlob)) && <KonvaImage image={maskBlob ? maskedImage!.canvas : image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect
           width={object.width}
