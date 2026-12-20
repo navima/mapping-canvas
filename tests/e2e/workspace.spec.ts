@@ -48,6 +48,7 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   await trackImageEncodings(page);
   const scene = host.locator("canvas").first();
   const alpha = (x: number, y: number) => scene.evaluate((element, point) => (element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data[3], { x, y });
+  const pixel = (x: number, y: number) => scene.evaluate((element, point) => Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data), { x, y });
   await expect.poll(() => alpha(200, 200)).toBe(255);
   await expect(page.getByRole("region", { name: "Image mask options" })).toHaveCount(0);
   await page.getByRole("button", { name: "Paint image mask" }).click();
@@ -55,10 +56,26 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   await expect(maskPanel).toHaveCSS("flex-direction", "column");
   await maskPanel.evaluate((element) => { (element as HTMLElement).style.left = "auto"; (element as HTMLElement).style.right = "14px"; });
   await page.getByRole("slider", { name: "Mask brush size" }).fill("80");
+  await page.getByRole("slider", { name: "Mask brush hardness" }).fill("0");
+  await page.mouse.move(bounds!.x + 70, bounds!.y + 150);
+  const gradient = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ findOne: (selector: string) => { getAttr: (name: string) => unknown } | undefined }> } }).Konva;
+    const preview = konva.stages[0].findOne(".mask-brush-preview");
+    return preview && {
+      priority: preview.getAttr("fillPriority"),
+      startRadius: preview.getAttr("fillRadialGradientStartRadius"),
+      endRadius: preview.getAttr("fillRadialGradientEndRadius"),
+    };
+  });
+  await expect.poll(gradient).toEqual({ priority: "radial-gradient", startRadius: 0, endRadius: 40 });
+  await page.getByRole("slider", { name: "Mask brush hardness" }).fill("0.5");
+  await expect.poll(gradient).toEqual({ priority: "radial-gradient", startRadius: 20, endRadius: 40 });
+  await page.getByRole("slider", { name: "Mask brush hardness" }).fill("1");
   await host.click({ position: { x: 10, y: 10 } });
   await expect(page.getByRole("button", { name: "Clear mask" })).toBeDisabled();
   await page.mouse.move(bounds!.x + 70, bounds!.y + 150);
   await expect.poll(() => alpha(70, 110)).toBeGreaterThan(0);
+  await expect.poll(async () => { const [red, , blue] = await pixel(70, 150); return red > blue; }).toBe(true);
   await page.mouse.down();
   await page.mouse.up();
   await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
@@ -83,11 +100,30 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   await expect.poll(() => alpha(200, 200)).toBe(0);
   await page.getByRole("button", { name: "Square brush" }).click();
   await page.getByRole("button", { name: "Restore with mask" }).click();
+  await page.mouse.move(bounds!.x + 70, bounds!.y + 150);
+  await expect.poll(async () => { const [red, , blue] = await pixel(70, 150); return blue > red; }).toBe(true);
   await host.click({ position: { x: 200, y: 200 } });
   await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
   await expect.poll(() => alpha(200, 200)).toBe(255);
   await page.getByRole("button", { name: "Hide with mask" }).click();
   await page.getByRole("slider", { name: "Mask brush hardness" }).fill("0");
+  await page.mouse.move(bounds!.x + 30, bounds!.y + 170);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 110, bounds!.y + 170, { steps: 4 });
+  const dragGradient = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ findOne: (selector: string) => { getAttr: (name: string) => unknown } | undefined }> } }).Konva;
+    const preview = konva.stages[0].findOne(".mask-stroke-stamp");
+    return preview && {
+      priority: preview.getAttr("fillPriority"),
+      startRadius: preview.getAttr("fillRadialGradientStartRadius"),
+      endRadius: preview.getAttr("fillRadialGradientEndRadius"),
+    };
+  });
+  await expect.poll(dragGradient).toEqual({ priority: "radial-gradient", startRadius: 0, endRadius: 40 });
+  await page.mouse.up();
+  await expect.poll(() => alpha(105, 135)).toBeGreaterThan(150);
+  await expect.poll(() => alpha(105, 135)).toBeLessThan(255);
+  await page.getByRole("button", { name: "Undo" }).click();
   await host.click({ position: { x: 200, y: 200 } });
   await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
   await expect.poll(() => alpha(200, 200)).toBeLessThan(20);

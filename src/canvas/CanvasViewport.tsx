@@ -7,7 +7,7 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
+import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
 import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
@@ -19,6 +19,21 @@ const areaFillFadeEndCoverage = 0.5;
 function getAreaFillOpacity(opacity: number, coverage: number): number {
   const fade = Math.max(0, Math.min(1, (areaFillFadeEndCoverage - coverage) / (areaFillFadeEndCoverage - areaFillFadeStartCoverage)));
   return opacity * fade;
+}
+
+function getMaskBrushFillProps(brush: MaskBrush, color: readonly [number, number, number], opacity: number) {
+  const [red, green, blue] = color;
+  const fill = `rgba(${red}, ${green}, ${blue}, ${opacity})`;
+  if (brush.hardness >= 1) return { fill };
+  const radius = brush.size / 2;
+  return {
+    fillPriority: "radial-gradient" as const,
+    fillRadialGradientStartPoint: { x: 0, y: 0 },
+    fillRadialGradientStartRadius: radius * brush.hardness,
+    fillRadialGradientEndPoint: { x: 0, y: 0 },
+    fillRadialGradientEndRadius: radius,
+    fillRadialGradientColorStops: [0, fill, 1, `rgba(${red}, ${green}, ${blue}, 0)`],
+  };
 }
 
 function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSize: number, background: LabelBackground | null) {
@@ -1154,15 +1169,26 @@ export default function CanvasViewport({
                   )}
                 </Group>
               )}
-              {maskPreview && <Group x={maskPreview.image.position.x + maskPreview.image.width / 2} y={maskPreview.image.position.y + maskPreview.image.height / 2} offsetX={maskPreview.image.width / 2} offsetY={maskPreview.image.height / 2} rotation={maskPreview.image.rotation} clipX={0} clipY={0} clipWidth={maskPreview.image.width} clipHeight={maskPreview.image.height} listening={false} opacity={0.35}>
-                <Line points={maskPreview.points.flatMap((point) => [point.x, point.y])} stroke={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} strokeWidth={maskPreview.brush.size} lineCap={maskPreview.brush.shape === "circle" ? "round" : "square"} lineJoin="round" />
-                {maskPreview.points.length === 1 && (maskPreview.brush.shape === "circle" ? <Circle x={maskPreview.points[0].x} y={maskPreview.points[0].y} radius={maskPreview.brush.size / 2} fill={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} /> : <Rect x={maskPreview.points[0].x - maskPreview.brush.size / 2} y={maskPreview.points[0].y - maskPreview.brush.size / 2} width={maskPreview.brush.size} height={maskPreview.brush.size} fill={maskPreview.brush.mode === "erase" ? "#111111" : "#ffffff"} />)}
-              </Group>}
-              {activeTool === "mask" && pointerPosition && selectedObjectId && (() => {
+              {maskPreview && (() => {
+                const radius = maskPreview.brush.size / 2;
+                const color: readonly [number, number, number] = maskPreview.brush.mode === "erase" ? [18, 18, 18] : [255, 255, 255];
+                const fillProps = getMaskBrushFillProps(maskPreview.brush, color, 0.35);
+                return <Group x={maskPreview.image.position.x + maskPreview.image.width / 2} y={maskPreview.image.position.y + maskPreview.image.height / 2} offsetX={maskPreview.image.width / 2} offsetY={maskPreview.image.height / 2} rotation={maskPreview.image.rotation} clipX={0} clipY={0} clipWidth={maskPreview.image.width} clipHeight={maskPreview.image.height} listening={false}>
+                  {getMaskBrushStampPoints(maskPreview.points, maskPreview.brush.size).map((point, index) => (
+                    <Group key={index} x={point.x} y={point.y} listening={false}>
+                      {maskPreview.brush.shape === "circle" ? <Circle name="mask-stroke-stamp" radius={radius} {...fillProps} /> : <Rect name="mask-stroke-stamp" x={-radius} y={-radius} width={maskPreview.brush.size} height={maskPreview.brush.size} {...fillProps} />}
+                    </Group>
+                  ))}
+                </Group>;
+              })()}
+              {activeTool === "mask" && !maskPreview && pointerPosition && selectedObjectId && (() => {
                 const image = document.objects.find((object) => object.id === selectedObjectId);
                 if (image?.type !== "image" || image.visible === false || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return null;
+                const radius = maskBrush.size / 2;
+                const color: readonly [number, number, number] = maskBrush.mode === "erase" ? [242, 103, 78] : [90, 207, 194];
+                const previewFillProps = getMaskBrushFillProps(maskBrush, color, 0.24);
                 return <Group x={pointerPosition.x} y={pointerPosition.y} rotation={image.rotation} listening={false}>
-                  {maskBrush.shape === "circle" ? <Circle radius={maskBrush.size / 2} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} /> : <Rect x={-maskBrush.size / 2} y={-maskBrush.size / 2} width={maskBrush.size} height={maskBrush.size} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} />}
+                  {maskBrush.shape === "circle" ? <Circle name="mask-brush-preview" radius={radius} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} /> : <Rect name="mask-brush-preview" x={-radius} y={-radius} width={maskBrush.size} height={maskBrush.size} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} />}
                 </Group>;
               })()}
             </Group>

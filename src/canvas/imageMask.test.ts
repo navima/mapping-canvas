@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { imageLocalPoint, maskStrokeMayTouchImage } from "./imageMask";
+import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage } from "./imageMask";
 import type { ImageObject } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 
 describe("image mask coordinates", () => {
+  it("spaces brush stamps consistently along a stroke", () => {
+    expect(getMaskBrushStampPoints([{ x: 0, y: 0 }, { x: 10, y: 0 }], 16)).toEqual([
+      { x: 0, y: 0 },
+      { x: 2, y: 0 },
+      { x: 4, y: 0 },
+      { x: 6, y: 0 },
+      { x: 8, y: 0 },
+      { x: 10, y: 0 },
+    ]);
+  });
+
   it("keeps in-memory mask versions in the asset store", () => {
     const source = new AssetStore();
     const canvas = {} as HTMLCanvasElement;
