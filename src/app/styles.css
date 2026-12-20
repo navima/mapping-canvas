@@ -91,6 +91,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .layer-row .small-icon-button { flex: 0 0 25px; }
 .objects-section { flex: 1 1 180px; min-height: 105px; display: flex; flex-direction: column; padding-top: 11px; padding-bottom: 10px; overflow: hidden; border-bottom: 1px solid var(--shell-line); }
 .objects-section .panel-heading { flex: 0 0 26px; margin-bottom: 7px; }
+.object-search { height: 30px; flex: 0 0 30px; display: flex; align-items: center; gap: 6px; margin-bottom: 7px; padding: 0 5px 0 8px; color: #849188; border: 1px solid #3c4941; border-radius: 4px; background: #202b25; }
+.object-search:focus-within { border-color: #839d5c; }
+.object-search > svg { flex: 0 0 13px; }
+.object-search input { min-width: 0; flex: 1; height: 28px; padding: 0; color: #dbe3dc; border: 0; outline: 0; background: transparent; font-size: 10px; }
+.object-search input::placeholder { color: #77857c; }
+.object-search input::-webkit-search-cancel-button { display: none; }
+.object-search-clear { width: 25px; height: 25px; flex: 0 0 25px; }
 .object-groups {
   min-height: 0;
   overflow-y: auto;

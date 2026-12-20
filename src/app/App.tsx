@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Search, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getAreaGeometry, getPathLength } from "../canvas/geometry";
@@ -53,6 +53,7 @@ export default function App() {
   const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [objectSearchQuery, setObjectSearchQuery] = useState("");
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [isLabelArchetypesOpen, setIsLabelArchetypesOpen] = useState(false);
@@ -97,6 +98,7 @@ export default function App() {
   const selectedPathLabelStyle = selectedPath ? resolvePathLabelStyle(document, selectedPath) : null;
   const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
   const selectedAreaLabelStyle = selectedArea ? resolveAreaLabelStyle(document, selectedArea) : null;
+  const normalizedObjectSearch = objectSearchQuery.trim().toLocaleLowerCase();
   const objectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
     const objects = document.objects
@@ -109,7 +111,11 @@ export default function App() {
         const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
         const name = labelText.trim() || (object.type === "image" ? object.name?.trim() : undefined) || fallbackName;
         return { object, name };
-      });
+      })
+      .filter(({ object, name }) => !normalizedObjectSearch
+        || name.toLocaleLowerCase().includes(normalizedObjectSearch)
+        || object.type.includes(normalizedObjectSearch)
+        || layer.name.toLocaleLowerCase().includes(normalizedObjectSearch));
     return { layer, objects };
   });
 
@@ -973,8 +979,15 @@ export default function App() {
             <div className="panel-heading">
               <div className="panel-title"><Shapes size={15} /><h2 id="objects-heading">Objects</h2><span className="count-badge">{document.objects.length}</span></div>
             </div>
+            <div className="object-search">
+              <Search size={13} aria-hidden="true" />
+              <input type="search" aria-label="Search objects" placeholder="Search objects" value={objectSearchQuery} onChange={(event) => setObjectSearchQuery(event.currentTarget.value)} />
+              {objectSearchQuery && <button className="small-icon-button object-search-clear" type="button" aria-label="Clear object search" title="Clear search" onClick={() => setObjectSearchQuery("")}><X size={12} /></button>}
+            </div>
             {document.objects.length === 0 ? (
               <p className="empty-object-list">No objects</p>
+            ) : !objectGroups.some(({ objects }) => objects.length > 0) ? (
+              <p className="empty-object-list">No matching objects</p>
             ) : (
               <div className="object-groups">
                 {objectGroups.map(({ layer, objects }) => objects.length > 0 && (
