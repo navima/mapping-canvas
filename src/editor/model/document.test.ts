@@ -25,12 +25,15 @@ describe("project document foundation", () => {
     const parsed = parseProjectDocument({ ...project, fonts: [font], assets: [asset], objects: [area] });
     const parsedArea = parsed.objects[0];
     if (parsedArea.type !== "area") throw new Error("Expected area");
+    expect(parsedArea.fillPattern).toBe("solid");
     expect(resolveAreaLabelStyle(parsed, parsedArea)).toMatchObject({ fontFamily: font.id, color: "#ff0000", fontSize: project.styles.label.fontSize });
     expect(isFontReferenced(parsed, font.id)).toBe(true);
     expect(isAssetReferenced(parsed, asset.id)).toBe(true);
     expect(() => applyCommand(parsed, { type: "font.remove", fontId: font.id })).toThrow("Font is referenced");
     expect(() => applyCommand(parsed, { type: "asset.remove", assetId: asset.id })).toThrow("Asset is referenced");
     expect(parseProjectDocument(JSON.parse(JSON.stringify(parsed))).objects[0]).toMatchObject({ labelStyle: area.labelStyle });
+    const striped = parseProjectDocument({ ...project, fonts: [font], assets: [asset], objects: [{ ...area, fillPattern: "stripes" }] });
+    expect(striped.objects[0]).toMatchObject({ fillPattern: "stripes" });
     const newAsset = { id: "tile-two", mediaType: "image/webp" as const, width: 10, height: 10, labelBackgroundName: "Another tile" };
     const imported = applyCommand(parsed, { type: "label-background.add", objectId: area.id, asset: newAsset });
     expect(imported.objects[0]).toMatchObject({ labelStyle: { ...area.labelStyle, background: { type: "asset", assetId: newAsset.id } } });

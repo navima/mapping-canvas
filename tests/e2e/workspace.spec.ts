@@ -563,6 +563,61 @@ test("double-clicking a region fits its world-space geometry", async ({ page }) 
   await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.min(viewport!.width * 0.8 / 140, viewport!.height * 0.8 / 120), 4);
 });
 
+test("renders screen-scaled stripes for areas", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  const patternSelect = page.getByRole("combobox", { name: "Region fill pattern" });
+  await expect(patternSelect).toHaveValue("solid");
+  await patternSelect.selectOption("stripes");
+  await expect(patternSelect.locator("option:checked")).toHaveText("Stripes");
+
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ getAttr: (name: string) => unknown }> }> } }).Konva;
+    const patternLine = konva.stages[0].find("Line").find((line) => line.getAttr("fillPatternImage"));
+    const image = patternLine?.getAttr("fillPatternImage") as HTMLCanvasElement | undefined;
+    if (!image) return null;
+    const pixels = image.getContext("2d")!.getImageData(0, 0, image.width, image.height).data;
+    let visible = 0;
+    let transparent = 0;
+    let usesFillColor = false;
+    for (let index = 3; index < pixels.length; index += 4) {
+      if (pixels[index] > 0) {
+        visible += 1;
+        if (pixels[index] === 255 && pixels[index - 3] === 169 && pixels[index - 2] === 199 && pixels[index - 1] === 170) usesFillColor = true;
+      }
+      else transparent += 1;
+    }
+    const alphaAt = (x: number, y: number) => pixels[(y * image.width + x) * 4 + 3];
+    return {
+      width: image.width,
+      height: image.height,
+      visible: visible > 0,
+      transparent: transparent > 0,
+      usesFillColor,
+      priority: patternLine?.getAttr("fillPriority"),
+      bandCenter: alphaAt(64, 64),
+      gap: alphaAt(0, 64),
+      seamBefore: alphaAt(127, 0),
+      seamAfter: alphaAt(0, 1),
+    };
+  })).toMatchObject({ width: 128, height: 128, visible: true, transparent: true, usesFillColor: true, priority: "pattern", bandCenter: 255, gap: 0, seamBefore: 255, seamAfter: 255 });
+  const stripeScale = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ getAttr: (name: string) => unknown; scaleX: () => number }> }> } }).Konva;
+    const stage = konva.stages[0];
+    const patternLine = stage.find("Line").find((line) => line.getAttr("fillPatternImage"));
+    return patternLine ? stage.find("Group")[0].scaleX() * Number(patternLine.getAttr("fillPatternScaleX")) : null;
+  });
+  await expect.poll(stripeScale).toBeCloseTo(1, 6);
+  const bounds = await canvas.boundingBox();
+  await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+  await expect.poll(stripeScale).toBeCloseTo(1, 6);
+});
+
 test("drag reorders objects and their canvas stacking with undo and redo", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

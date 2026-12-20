@@ -301,6 +301,7 @@ export default function App() {
       points: uniquePoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y })),
       smoothness: 0.5,
       fill: document.styles.area.fill,
+      fillPattern: document.styles.area.fillPattern,
       outline: document.styles.area.outline,
       opacity: document.styles.area.opacity,
       borderOpacity: document.styles.area.borderOpacity,
@@ -1300,6 +1301,7 @@ export default function App() {
                   <NumericInput label="Y" aria-label="Region position Y" step="1" value={selectedArea.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, y: Number(event.currentTarget.value) } } })} />
                 </div>
                 <ColorInput label="Fill" aria-label="Region fill" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} />
+                <DropdownInput label="Fill pattern" aria-label="Region fill pattern" value={selectedArea.fillPattern} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fillPattern: event.currentTarget.value === "stripes" ? "stripes" : "solid" } })}><option value="solid">Solid</option><option value="stripes">Stripes</option></DropdownInput>
                 <ColorInput label="Outline" aria-label="Region outline" value={selectedArea.outline} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { outline: event.currentTarget.value } })} />
                 <SliderInput label="Fill opacity (%)" aria-label="Region fill opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedArea.opacity} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { opacity: Number(event.currentTarget.value) } })} />
                 <SliderInput label="Border opacity (%)" aria-label="Region border opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedArea.borderOpacity} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { borderOpacity: Number(event.currentTarget.value) } })} />

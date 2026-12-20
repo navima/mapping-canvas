@@ -28,6 +28,7 @@ export type CanvasObjectUpdates = {
   smoothness?: number;
   kind?: "road" | "river" | "region";
   fill?: string;
+  fillPattern?: "solid" | "stripes";
   outline?: string;
   stroke?: string;
   strokeWidth?: number;

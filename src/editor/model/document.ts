@@ -4,6 +4,7 @@ export const builtInLabelFonts: readonly string[] = ["DM Sans", "DM Mono", "Danc
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const labelAlignmentSchema = z.enum(["left", "center", "right"]).default("left");
+const areaFillPatternSchema = z.enum(["solid", "stripes"]).default("solid");
 const labelFontSchema = z.string().min(1);
 const labelBackgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("builtin"), name: z.literal("paper") }),
@@ -79,6 +80,7 @@ const areaSchema = objectBaseSchema.extend({
   points: z.array(pointSchema).min(3),
   smoothness: z.number().min(0).max(1).finite().default(0),
   fill: z.string(),
+  fillPattern: areaFillPatternSchema,
   outline: z.string(),
   opacity: z.number().min(0).max(1).finite().default(1),
   borderOpacity: z.number().min(0).max(1).finite().default(1),
@@ -141,7 +143,7 @@ const projectDocumentSchema = z.object({
   canvas: z.object({ background: z.string().regex(/^#[0-9a-f]{6}$/i).default("#e9eaec") }).default({ background: "#e9eaec" }),
   styles: z.object({
     label: z.object({ fontSize: z.number().positive(), fontFamily: labelFontSchema.optional(), letterSpacing: z.number().finite().optional(), color: z.string(), alignment: labelAlignmentSchema, background: labelBackgroundSchema.nullable().optional(), glowEnabled: z.boolean().optional(), glowColor: z.string().optional(), glowSize: z.number().min(0).finite().optional(), glowStrength: z.number().min(0).max(5).finite().optional(), glowBlur: z.number().min(0).finite().optional() }),
-    area: z.object({ fill: z.string(), outline: z.string(), opacity: z.number().min(0).max(1).finite().default(1), borderOpacity: z.number().min(0).max(1).finite().default(1) }),
+    area: z.object({ fill: z.string(), fillPattern: areaFillPatternSchema, outline: z.string(), opacity: z.number().min(0).max(1).finite().default(1), borderOpacity: z.number().min(0).max(1).finite().default(1) }),
     path: z.object({ stroke: z.string(), strokeWidth: z.number().positive() }),
     image: z.object({ opacity: z.number().min(0).max(1) }),
   }),

@@ -16,6 +16,32 @@ const measurementEpsilon = 1;
 const measurementScreenEpsilon = 15;
 const areaFillFadeStartCoverage = 0.1;
 const areaFillFadeEndCoverage = 0.5;
+const areaPatternImages = new Map<string, HTMLCanvasElement>();
+
+function getAreaStripePattern(color: string): HTMLCanvasElement | undefined {
+  const cached = areaPatternImages.get(color);
+  if (cached) return cached;
+  const canvas = globalThis.document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext("2d");
+  if (!context) return undefined;
+  context.fillStyle = color;
+  const halfWidth = 54 * Math.SQRT2 / 2;
+  for (let center = -128; center <= 256; center += 128) {
+    const lower = center - halfWidth;
+    const upper = center + halfWidth;
+    context.beginPath();
+    context.moveTo(-128, lower + 128);
+    context.lineTo(256, lower - 256);
+    context.lineTo(256, upper - 256);
+    context.lineTo(-128, upper + 128);
+    context.closePath();
+    context.fill();
+  }
+  areaPatternImages.set(color, canvas);
+  return canvas;
+}
 
 function getAreaFillOpacity(opacity: number, coverage: number): number {
   const fade = Math.max(0, Math.min(1, (areaFillFadeEndCoverage - coverage) / (areaFillFadeEndCoverage - areaFillFadeStartCoverage)));
@@ -923,7 +949,7 @@ export default function CanvasViewport({
                   <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
                     {object.type === "area" ? (
                       <>
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
                         {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
                         {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}
