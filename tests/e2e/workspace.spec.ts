@@ -199,13 +199,93 @@ test("double-clicking an object in the list focuses it in the canvas", async ({ 
   await canvas.click({ position: { x: 660, y: 420 } });
   const objectRow = page.getByRole("button", { name: "New label, label, Labels" });
   await expect(objectRow).toBeVisible();
+  await canvas.hover();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+  const initialScale = await canvasScale(page);
   await objectRow.dblclick();
 
   await expect.poll(async () => {
     const focus = await canvasFocus(page);
     return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
   }).toBeLessThan(1);
-  expect((await canvasFocus(page)).scale).toBe(1);
+  expect((await canvasFocus(page)).scale).toBe(initialScale);
+  await objectRow.dblclick();
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+});
+
+test("double-clicking an image fits 80% of the canvas", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 48;
+    image.height = 32;
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const viewport = await canvas.boundingBox();
+  expect(viewport).not.toBeNull();
+  const objectRow = page.getByRole("button", { name: "Image 1, image, Images" });
+  await objectRow.dblclick();
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.min(viewport!.width * 0.8 / 48, viewport!.height * 0.8 / 32), 4);
+  expect(await canvasScale(page)).toBeGreaterThan(2);
+  await page.getByRole("spinbutton", { name: "Image width" }).fill("2000");
+  await objectRow.dblclick();
+
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(viewport!.width * 0.8 / 2000, 4);
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+});
+
+test("double-clicking a path fits its world-space geometry", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw road" }).click();
+  await canvas.click({ position: { x: 200, y: 300 } });
+  await canvas.dblclick({ position: { x: 400, y: 300 } });
+  await page.getByRole("textbox", { name: "Path label", exact: true }).fill("A long road label");
+  const viewport = await canvas.boundingBox();
+  expect(viewport).not.toBeNull();
+  await page.getByRole("button", { name: "A long road label, path, Labels" }).dblclick();
+
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(viewport!.width * 0.8 / 200, 4);
+  await expect.poll(async () => page.evaluate(() => {
+    type Bounds = { x: number; y: number; width: number; height: number };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; getClientRect: (options: { skipStroke: boolean }) => Bounds }> }> } }).Konva;
+    const bounds = konva.stages[0].find("Line").find((line) => line.stroke() === "#ba6e3d")!.getClientRect({ skipStroke: true });
+    const viewportBounds = document.querySelector("[data-canvas-host]")!.getBoundingClientRect();
+    return Math.hypot(bounds.x + bounds.width / 2 - viewportBounds.width / 2, bounds.y + bounds.height / 2 - viewportBounds.height / 2);
+  })).toBeLessThan(1);
+});
+
+test("double-clicking a region fits its world-space geometry", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  const smoothness = page.getByRole("spinbutton", { name: "Region smoothness value" });
+  await smoothness.fill("0");
+  await smoothness.press("Enter");
+  await page.getByRole("textbox", { name: "Region label", exact: true }).fill("Meadow");
+  const viewport = await canvas.boundingBox();
+  expect(viewport).not.toBeNull();
+  await page.getByRole("button", { name: "Meadow, area, Labels" }).dblclick();
+
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.min(viewport!.width * 0.8 / 140, viewport!.height * 0.8 / 120), 4);
 });
 
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {

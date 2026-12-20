@@ -258,8 +258,12 @@ export default function CanvasViewport({
     const objectNode = objectRefs.current.get(focusRequest.objectId);
     const worldGroup = worldGroupRef.current;
     if (!objectNode || !worldGroup) return;
-    const bounds = objectNode.getClientRect({ relativeTo: worldGroup });
-    const focusedCamera = centerCameraOnBounds(cameraRef.current, bounds, size);
+    const labelNode = objectNode.findOne(`#label-${focusRequest.objectId}`);
+    const geometryNode = geometryRefs.current.get(focusRequest.objectId);
+    const bounds = (labelNode ?? geometryNode ?? objectNode).getClientRect({ relativeTo: worldGroup, skipStroke: !labelNode, skipShadow: !labelNode });
+    const fitScale = Math.min(bounds.width > 0 ? size.width * 0.8 / bounds.width : Infinity, bounds.height > 0 ? size.height * 0.8 / bounds.height : Infinity);
+    const scale = labelNode || !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
+    const focusedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, bounds, size);
     cameraRef.current = focusedCamera;
     onCameraChange(focusedCamera);
   }, [focusRequest, onCameraChange, size]);
