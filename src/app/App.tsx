@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getAreaGeometry } from "../canvas/geometry";
@@ -907,7 +907,7 @@ export default function App() {
                     <h3 className="object-group-title">{layer.name}</h3>
                     <ul className="object-items" aria-label={`Objects in ${layer.name}`}>
                       {objects.map(({ object, name }) => (
-                        <li key={object.id}>
+                        <li className="object-list-entry" key={object.id}>
                           <button
                             className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""}`}
                             type="button"
@@ -927,6 +927,16 @@ export default function App() {
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
                             <span className="object-row-type">{object.type}</span>
+                          </button>
+                          <button
+                            className="small-icon-button object-lock-button"
+                            type="button"
+                            title={`${object.locked ? "Unlock" : "Lock"} ${name}`}
+                            aria-label={`${object.locked ? "Unlock" : "Lock"} ${name}`}
+                            aria-pressed={object.locked ?? false}
+                            onClick={() => execute({ type: "object.update", objectId: object.id, updates: { locked: !object.locked } })}
+                          >
+                            {object.locked ? <Lock size={13} /> : <Unlock size={13} />}
                           </button>
                         </li>
                       ))}

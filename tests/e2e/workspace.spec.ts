@@ -1563,6 +1563,12 @@ test("outliner lists objects and selects them", async ({ page }) => {
 
   await secondObject.click();
   await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Old Harbor");
+
+  const secondObjectLock = page.getByRole("button", { name: "Lock Old Harbor" });
+  await secondObjectLock.click();
+  await expect(page.getByRole("button", { name: "Unlock Old Harbor" })).toHaveAttribute("aria-pressed", "true");
+  await expect(secondObject).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("checkbox", { name: "Lock position" })).toBeChecked();
 });
 
 test("drops a PNG, embeds it as WebP, renders it, and exposes image properties", async ({ page }) => {
