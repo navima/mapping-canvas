@@ -985,6 +985,15 @@ export default function App() {
               if (fontFiles.length > 0) void (async () => { for (const file of fontFiles) await importFont(file); })();
             }}
           />
+          {!isMobileView && activeTool === "mask" && selectedImage && (
+            <section className="mask-options-panel" aria-label="Image mask options">
+              <div className="mask-options-heading"><Brush size={15} /><h2>Image mask</h2></div>
+              <ChooserInput label="Mask brush" className="justification-control" role="group" aria-label="Mask brush mode" value={maskBrush.mode} options={[{ value: "erase", label: "Hide with mask", icon: <Eraser size={15} /> }, { value: "restore", label: "Restore with mask", icon: <Brush size={15} /> }]} onChange={(mode) => { setMaskBrush((current) => ({ ...current, mode })); setActiveTool("mask"); }} />
+              <ChooserInput label="Brush shape" className="justification-control" role="group" aria-label="Mask brush shape" value={maskBrush.shape} options={[{ value: "circle", label: "Circular brush", icon: <Circle size={15} /> }, { value: "square", label: "Square brush", icon: <Square size={15} /> }]} onChange={(shape) => setMaskBrush((current) => ({ ...current, shape }))} />
+              <SliderInput label="Brush size" aria-label="Mask brush size" min="1" max="500" step="1" value={maskBrush.size} onChange={(event) => { const size = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, size })); }} />
+              <SliderInput label="Hardness (%)" aria-label="Mask brush hardness" min="0" max="1" step="0.01" displayScale={100} value={maskBrush.hardness} onChange={(event) => { const hardness = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, hardness })); }} />
+            </section>
+          )}
           {pendingImageOperations > 0 && (
             <div className="image-progress-overlay">
               <div className="image-progress-panel">
@@ -1152,10 +1161,6 @@ export default function App() {
                   <button className={`image-ratio-toggle${preserveImageRatio ? " is-active" : ""}`} type="button" title="Preserve image ratio" aria-label="Preserve image ratio" aria-pressed={preserveImageRatio} onClick={() => setPreserveImageRatio((current) => !current)}>{preserveImageRatio ? <Link2 size={15} /> : <Link2Off size={15} />}</button>
                 </div>
                 <SliderInput label="Opacity (%)" aria-label="Image opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedImage.opacity} onChange={(event) => updateImageProperty(selectedImage.id, "opacity", event.currentTarget.value)} />
-                <ChooserInput label="Mask brush" className="justification-control" role="group" aria-label="Mask brush mode" value={maskBrush.mode} options={[{ value: "erase", label: "Hide with mask", icon: <Eraser size={15} /> }, { value: "restore", label: "Restore with mask", icon: <Brush size={15} /> }]} onChange={(mode) => { setMaskBrush((current) => ({ ...current, mode })); setActiveTool("mask"); }} />
-                <ChooserInput label="Brush shape" className="justification-control" role="group" aria-label="Mask brush shape" value={maskBrush.shape} options={[{ value: "circle", label: "Circular brush", icon: <Circle size={15} /> }, { value: "square", label: "Square brush", icon: <Square size={15} /> }]} onChange={(shape) => setMaskBrush((current) => ({ ...current, shape }))} />
-                <SliderInput label="Brush size" aria-label="Mask brush size" min="1" max="500" step="1" value={maskBrush.size} onChange={(event) => { const size = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, size })); }} />
-                <SliderInput label="Hardness (%)" aria-label="Mask brush hardness" min="0" max="1" step="0.01" displayScale={100} value={maskBrush.hardness} onChange={(event) => { const hardness = Number(event.currentTarget.value); setMaskBrush((current) => ({ ...current, hardness })); }} />
                 <button className="replace-image" type="button" disabled={!selectedImage.maskAssetId || maskBusy} onClick={() => execute({ type: "image.mask", objectId: selectedImage.id, asset: null })}><RotateCcw size={14} />Clear mask</button>
                 <span className="asset-type-note">Embedded WebP image</span>
                 <input ref={replacementInputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Choose replacement image" hidden onChange={(event) => {

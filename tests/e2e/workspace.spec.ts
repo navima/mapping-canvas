@@ -49,7 +49,11 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   const scene = host.locator("canvas").first();
   const alpha = (x: number, y: number) => scene.evaluate((element, point) => (element as HTMLCanvasElement).getContext("2d")!.getImageData(point.x, point.y, 1, 1).data[3], { x, y });
   await expect.poll(() => alpha(200, 200)).toBe(255);
+  await expect(page.getByRole("region", { name: "Image mask options" })).toHaveCount(0);
   await page.getByRole("button", { name: "Paint image mask" }).click();
+  const maskPanel = page.getByRole("region", { name: "Image mask options" });
+  await expect(maskPanel).toHaveCSS("flex-direction", "column");
+  await maskPanel.evaluate((element) => { (element as HTMLElement).style.left = "auto"; (element as HTMLElement).style.right = "14px"; });
   await page.getByRole("slider", { name: "Mask brush size" }).fill("80");
   await host.click({ position: { x: 10, y: 10 } });
   await expect(page.getByRole("button", { name: "Clear mask" })).toBeDisabled();
@@ -121,6 +125,7 @@ test("paints, restores, undoes and saves selected image masks", async ({ page })
   await expect.poll(() => alpha(200, 200)).toBeLessThan(20);
   await page.getByRole("button", { name: "Image 1, image, Images" }).click();
   await page.getByRole("button", { name: "Paint image mask" }).click();
+  await page.getByRole("region", { name: "Image mask options" }).evaluate((element) => { (element as HTMLElement).style.left = "auto"; (element as HTMLElement).style.right = "14px"; });
   await host.click({ position: { x: 135, y: 135 } });
   await page.mouse.move(bounds!.x + 20, bounds!.y + 20);
   await expect.poll(() => alpha(135, 135)).toBe(0);
