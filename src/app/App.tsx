@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Compass, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, Route, Ruler, Save, Settings2, Shapes, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getAreaGeometry, getPathLength } from "../canvas/geometry";
@@ -55,6 +55,7 @@ export default function App() {
   const [activeTool, setActiveTool] = useState<Tool>("select");
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false);
   const [isLabelArchetypesOpen, setIsLabelArchetypesOpen] = useState(false);
+  const [collapsedArchetypeIds, setCollapsedArchetypeIds] = useState<Set<string>>(() => new Set());
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState(document.name);
   const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
@@ -730,6 +731,15 @@ export default function App() {
     execute({ type: "label-archetype.update", archetypeId, updates: { parentId: parentId || null } });
   }
 
+  function toggleArchetypeCollapsed(archetypeId: string) {
+    setCollapsedArchetypeIds((current) => {
+      const next = new Set(current);
+      if (next.has(archetypeId)) next.delete(archetypeId);
+      else next.add(archetypeId);
+      return next;
+    });
+  }
+
   function canUseAsArchetypeParent(archetypeId: string, candidateId: string): boolean {
     let current = document.labelArchetypes?.find((item) => item.id === candidateId);
     while (current) {
@@ -1206,8 +1216,13 @@ export default function App() {
               {(document.labelArchetypes ?? []).filter((archetype) => archetype.id !== "default").map((archetype) => {
                 const inheritedStyle = resolveLabelArchetypeStyle(document, archetype.id);
                 const canReset = (property: keyof LabelStyle) => Object.hasOwn(archetype.style, property);
+                const isCollapsed = collapsedArchetypeIds.has(archetype.id);
                 return <div className="archetype-editor" key={archetype.id}>
-                  <div className="setting-heading"><span className="setting-name">{archetype.name}</span><button className="small-icon-button" type="button" title={`Delete ${archetype.name} archetype`} aria-label={`Delete ${archetype.name} archetype`} onClick={() => execute({ type: "label-archetype.remove", archetypeId: archetype.id })}><Trash2 size={15} /></button></div>
+                  <div className="setting-heading">
+                    <button className="archetype-collapse" type="button" title={`${isCollapsed ? "Expand" : "Collapse"} ${archetype.name} archetype`} aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${archetype.name} archetype`} aria-expanded={!isCollapsed} onClick={() => toggleArchetypeCollapsed(archetype.id)}>{isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<span className="setting-name">{archetype.name}</span></button>
+                    <button className="small-icon-button" type="button" title={`Delete ${archetype.name} archetype`} aria-label={`Delete ${archetype.name} archetype`} onClick={() => execute({ type: "label-archetype.remove", archetypeId: archetype.id })}><Trash2 size={15} /></button>
+                  </div>
+                  {!isCollapsed && <>
                   <TextInput label="Name" key={`${archetype.id}-${archetype.name}`} aria-label={`${archetype.name} archetype name`} defaultValue={archetype.name} onBlur={(event) => { const name = event.currentTarget.value.trim(); if (name && name !== archetype.name) execute({ type: "label-archetype.update", archetypeId: archetype.id, updates: { name } }); else event.currentTarget.value = archetype.name; }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                   <DropdownInput label="Parent" aria-label={`${archetype.name} parent archetype`} value={archetype.parentId ?? ""} onChange={(event) => updateArchetypeParent(archetype.id, event.currentTarget.value)}><option value="">Project default</option>{(document.labelArchetypes ?? []).filter((candidate) => candidate.id !== archetype.id && canUseAsArchetypeParent(archetype.id, candidate.id)).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</DropdownInput>
                   <DropdownInput label="Font" reset={{ label: `Reset ${archetype.name} font`, title: "Reset archetype font", disabled: !canReset("fontFamily"), onReset: () => resetArchetypeStyle(archetype.id, "fontFamily") }} aria-label={`${archetype.name} font`} value={inheritedStyle.fontFamily} onChange={(event) => updateArchetypeStyle(archetype.id, "fontFamily", event.currentTarget.value)}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</DropdownInput>
@@ -1225,6 +1240,7 @@ export default function App() {
                     <NumericInput label="Glow blur" reset={{ label: `Reset ${archetype.name} glow blur`, title: "Reset archetype glow blur", disabled: !canReset("glowBlur"), onReset: () => resetArchetypeStyle(archetype.id, "glowBlur") }} aria-label={`${archetype.name} glow blur`} min="0" step="1" value={inheritedStyle.glowBlur} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value >= 0) updateArchetypeStyle(archetype.id, "glowBlur", value); }} />
                   </div>}
                   <DropdownInput label="Background" reset={{ label: `Reset ${archetype.name} background`, title: "Reset archetype background", disabled: !canReset("background"), onReset: () => resetArchetypeStyle(archetype.id, "background") }} aria-label={`${archetype.name} background`} value={inheritedStyle.background?.type === "builtin" ? "builtin:paper" : inheritedStyle.background?.type === "asset" ? inheritedStyle.background.assetId : "none"} onChange={(event) => { const value = event.currentTarget.value; updateArchetypeStyle(archetype.id, "background", value === "none" ? null : value === "builtin:paper" ? { type: "builtin", name: "paper" } : { type: "asset", assetId: value }); }}><option value="none">None</option><option value="builtin:paper">Papyrus scroll</option>{document.assets.filter((asset) => asset.labelBackgroundName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelBackgroundName}</option>)}</DropdownInput>
+                  </>}
                 </div>;
               })}
             </div>

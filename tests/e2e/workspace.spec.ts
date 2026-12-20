@@ -686,6 +686,9 @@ test("inherits label archetypes, resets overrides, and saves project settings", 
   await page.getByRole("button", { name: "Open label archetypes" }).click();
   await page.getByRole("button", { name: "Add label archetype" }).click();
   await expect(page.getByRole("combobox", { name: "Archetype 1 parent archetype" }).locator("option:checked")).toHaveText("Project default");
+  await page.getByRole("button", { name: "Collapse Archetype 1 archetype" }).click();
+  await expect(page.getByRole("spinbutton", { name: "Archetype 1 font size" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Expand Archetype 1 archetype" }).click();
   await page.getByRole("spinbutton", { name: "Archetype 1 font size" }).fill("28");
   const archetype = page.getByRole("combobox", { name: "Label archetype" });
   await archetype.selectOption({ label: "Archetype 1" });

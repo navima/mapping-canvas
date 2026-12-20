@@ -171,8 +171,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .setting-name { color: #91a097; font-size: 10px; font-weight: 600; }
 .label-default-setting { padding-bottom: 12px; border-bottom: 1px solid var(--shell-line); }
 .archetype-setting { padding: 11px 0 12px; border-bottom: 1px solid var(--shell-line); }
-.setting-heading { display: flex; align-items: center; justify-content: space-between; }
-.archetype-editor { display: grid; gap: 9px; padding: 10px 0; border-top: 1px solid #34423a; }
+.setting-heading { display: flex; align-items: center; justify-content: space-between; }.archetype-collapse { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 4px 0; color: #d3ddd4; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.archetype-collapse:hover { color: var(--accent); }
+.archetype-collapse .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.archetype-editor { display: grid; gap: 9px; padding: 10px 0; border-top: 1px solid #34423a; }
 .archetype-editor .property-row { gap: 7px; }
 .font-setting { margin-bottom: 12px; }
 .image-setting { margin-bottom: 12px; }
