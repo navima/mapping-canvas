@@ -272,7 +272,7 @@ export default function CanvasViewport({
     if (fitRequest === undefined || fittedRequestRef.current === fitRequest || size.width <= 0 || size.height <= 0) return;
     const worldGroup = worldGroupRef.current;
     if (!worldGroup) return;
-    const bounds = document.objects.filter((object) => document.layers.some((layer) => layer.id === object.layerId && layer.visible)).flatMap((object) => {
+    const bounds = document.objects.filter((object) => object.visible !== false && document.layers.some((layer) => layer.id === object.layerId && layer.visible)).flatMap((object) => {
       if (object.type === "image") {
         const angle = object.rotation * Math.PI / 180;
         const width = Math.abs(object.width * Math.cos(angle)) + Math.abs(object.height * Math.sin(angle));
@@ -321,7 +321,7 @@ export default function CanvasViewport({
   const renderObjects = document.layers.flatMap((layer) =>
     layer.visible
       ? document.objects
-          .filter((object) => object.layerId === layer.id)
+          .filter((object) => object.layerId === layer.id && object.visible !== false)
           .sort((left, right) => left.zOrder - right.zOrder)
       : [],
   );
@@ -361,6 +361,7 @@ export default function CanvasViewport({
         .sort((left, right) => right.zOrder - left.zOrder);
 
       for (const object of layerObjects) {
+        if (object.visible === false) continue;
         if (object.type === "label") {
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
@@ -396,7 +397,7 @@ export default function CanvasViewport({
   function findVertexAtPoint(position: Point) {
     if (activeTool !== "select") return null;
     for (const object of [...document.objects].reverse()) {
-      if (object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
+      if (object.visible === false || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
       const angle = (-object.rotation * Math.PI) / 180;
       const deltaX = position.x - object.position.x;
       const deltaY = position.y - object.position.y;
@@ -415,7 +416,7 @@ export default function CanvasViewport({
   function findLabelLeaderHandle(position: Point) {
     if (activeTool !== "select" || !selectedObjectId) return null;
     const label = document.objects.find((object) => object.id === selectedObjectId);
-    if (label?.type !== "label" || label.locked || !label.leaderEnd
+    if (label?.type !== "label" || label.visible === false || label.locked || !label.leaderEnd
       || !document.layers.find((layer) => layer.id === label.layerId)?.visible) return null;
     const endpoint = leaderPreview?.objectId === label.id ? leaderPreview.point : label.leaderEnd;
     return Math.hypot(position.x - endpoint.x, position.y - endpoint.y) <= 10 / camera.scale ? label : null;

@@ -997,7 +997,7 @@ export default function App() {
                       {objects.map(({ object, name }) => (
                         <li className="object-list-entry" key={object.id}>
                           <button
-                            className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""}`}
+                            className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
                             type="button"
                             aria-label={`${name}, ${object.type}, ${layer.name}`}
                             aria-pressed={selectedObjectId === object.id}
@@ -1015,6 +1015,16 @@ export default function App() {
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
                             <span className="object-row-type">{object.type}</span>
+                          </button>
+                          <button
+                            className="small-icon-button object-visibility-button"
+                            type="button"
+                            title={`${object.visible === false ? "Show" : "Hide"} ${name}`}
+                            aria-label={`${object.visible === false ? "Show" : "Hide"} ${name}`}
+                            aria-pressed={object.visible !== false}
+                            onClick={() => execute({ type: "object.update", objectId: object.id, updates: { visible: object.visible === false } })}
+                          >
+                            {object.visible === false ? <EyeOff size={13} /> : <Eye size={13} />}
                           </button>
                           <button
                             className="small-icon-button object-lock-button"

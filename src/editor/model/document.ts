@@ -37,6 +37,7 @@ const objectBaseSchema = z.object({
   rotation: z.number().finite(),
   zOrder: z.number().int(),
   locked: z.boolean().optional(),
+  visible: z.boolean().optional(),
   styleOverrides: styleOverridesSchema,
 });
 

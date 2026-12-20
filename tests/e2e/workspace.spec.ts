@@ -1655,6 +1655,34 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: "Lock position" })).toBeChecked();
 });
 
+test("toggles object visibility from the outliner", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 180, y: 140 } });
+  const labelInput = page.getByRole("textbox", { name: "Label text" });
+  await labelInput.fill("North Shore");
+  await labelInput.blur();
+  await canvas.click({ position: { x: 420, y: 300 } });
+  await labelInput.fill("Old Harbor");
+  await labelInput.blur();
+
+  const worldObjectCount = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ getChildren: () => unknown[] }> }> } }).Konva;
+    return konva.stages[0].find("Group")[0].getChildren().length;
+  });
+  const northShoreVisibility = page.getByRole("button", { name: "Hide North Shore" });
+  await expect.poll(worldObjectCount).toBe(2);
+  await northShoreVisibility.click();
+  await expect(page.getByRole("button", { name: "Show North Shore" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "North Shore, label, Labels" })).toHaveClass(/is-hidden/);
+  await expect.poll(worldObjectCount).toBe(1);
+
+  await page.getByRole("button", { name: "Show North Shore" }).click();
+  await expect.poll(worldObjectCount).toBe(2);
+  await expect(page.getByRole("button", { name: "Hide North Shore" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("drops a PNG, embeds it as WebP, renders it, and exposes image properties", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

@@ -78,6 +78,24 @@ describe("project document foundation", () => {
     }
   });
 
+  it("keeps objects visible by default and supports per-object visibility updates", () => {
+    const project = createProject();
+    const label = {
+      id: "visibility-label", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Visible by default", fontSize: 16, color: "#000000", alignment: "left" as const,
+    };
+    const document = parseProjectDocument({ ...project, objects: [label] });
+    expect(document.objects[0].visible).toBeUndefined();
+
+    const hidden = applyCommand(document, { type: "object.update", objectId: label.id, updates: { visible: false } });
+    expect(hidden.objects[0].visible).toBe(false);
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(hidden))).objects[0].visible).toBe(false);
+
+    const shown = applyCommand(hidden, { type: "object.update", objectId: label.id, updates: { visible: true } });
+    expect(shown.objects[0].visible).toBe(true);
+  });
+
   it("stores a default canvas background and applies canvas updates", () => {
     const project = createProject();
     expect(project.canvas.background).toBe("#252525");

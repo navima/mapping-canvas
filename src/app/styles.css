@@ -109,12 +109,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .object-row { min-width: 0; flex: 1; min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 4px 7px; color: #aeb9b1; border: 1px solid transparent; border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
 .object-row:hover { color: #e2e9e2; background: #27332c; }
 .object-row.is-selected { color: #e3edda; border-color: #45563f; background: #29362a; }
+.object-row.is-hidden { opacity: 0.55; }
 .object-row > svg { flex: 0 0 14px; color: #91a096; }
 .object-row.is-selected > svg { color: var(--accent); }
 .object-row-name { min-width: 0; flex: 1; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .object-row-type { flex: 0 0 auto; color: #77857c; font: 8px var(--mono); text-transform: uppercase; }
 .object-lock-button { flex: 0 0 25px; color: #91a096; }
 .object-lock-button[aria-pressed="true"] { color: var(--accent); }
+.object-visibility-button { flex: 0 0 25px; color: #91a096; }
+.object-visibility-button[aria-pressed="false"] { color: var(--accent); }
 .empty-object-list { margin: 0; padding: 5px 3px; color: #77857c; font-size: 10px; }
 .asset-type-note { color: #91a097; font: 9px var(--mono); }
 .properties-section { flex: 1 1 210px; min-height: 145px; padding-top: 13px; overflow-y: auto; }
