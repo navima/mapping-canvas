@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
 import { getAreaGeometry, getPathLength } from "../canvas/geometry";
@@ -87,6 +88,7 @@ export default function App() {
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
   const projectNameInputRef = useRef<HTMLInputElement>(null);
+  const stageRef = useRef<KonvaStage>(null);
   const fontImportingRef = useRef(false);
   const fontSelectionRef = useRef(0);
   const documentRef = useRef(document);
@@ -857,6 +859,23 @@ export default function App() {
     execute({ type: "scale.set", scale: { canvasDistance: 1, meters } });
   }
 
+  async function copyCanvas() {
+    try {
+      if (!stageRef.current || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Image clipboard is unavailable");
+      const canvas = stageRef.current.toCanvas({ pixelRatio: 1 });
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Unable to capture canvas");
+      context.globalCompositeOperation = "destination-over";
+      context.fillStyle = document.canvas.background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const image = new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to capture canvas")), "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+      setImageImportStatus("Canvas copied to clipboard");
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? `Unable to copy canvas: ${error.message}` : "Unable to copy canvas");
+    }
+  }
+
   if (isRestoringProject) return <main className="workspace" aria-busy="true">Restoring project...</main>;
 
   return (
@@ -894,6 +913,9 @@ export default function App() {
           </button>
           <button className="top-action" type="button" title="Save project" aria-label="Save project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => void saveProject()}>
             <Save size={16} />
+          </button>
+          <button className="top-action" type="button" title="Copy canvas to clipboard" aria-label="Copy canvas to clipboard" onClick={() => void copyCanvas()}>
+            <Camera size={16} />
           </button>
           <button className={`top-action${isProjectSettingsOpen ? " is-active" : ""}`} type="button" title={isProjectSettingsOpen ? "Close project settings" : "Open project settings"} aria-label={isProjectSettingsOpen ? "Close project settings" : "Open project settings"} aria-expanded={isProjectSettingsOpen} aria-controls={isProjectSettingsOpen ? "project-settings" : undefined} onClick={() => setIsProjectSettingsOpen((isOpen) => !isOpen)}>
             <Settings2 size={17} />
@@ -949,6 +971,7 @@ export default function App() {
         <section className="canvas-column" aria-label="Editor">
           <CanvasViewport
             key={isMobileView ? "viewer" : "editor"}
+            stageRef={stageRef}
             document={isMobileView ? document : numericPreview ?? document}
             camera={camera}
             assetStore={assetStore}

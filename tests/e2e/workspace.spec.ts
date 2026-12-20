@@ -24,6 +24,51 @@ function imageEncodingCounts(page: Page) {
   return page.evaluate(() => (window as unknown as { imageEncodingCounts: { workers: number; blobs: number } }).imageEncodingCounts);
 }
 
+test("copies the visible canvas to the clipboard", async ({ page }) => {
+  await page.goto("/");
+  const host = page.locator("[data-canvas-host]");
+  await expect(host.locator("canvas").first()).toBeVisible();
+  await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ add: (shape: unknown) => void; getLayer: () => { draw: () => void } }> }>; Rect: new (attrs: object) => unknown } }).Konva;
+    const group = konva.stages[0].find("Group")[0];
+    group.add(new konva.Rect({ x: 25, y: 25, width: 40, height: 40, fill: "red" }));
+    group.getLayer().draw();
+    Object.defineProperty(navigator.clipboard, "write", { configurable: true, value: async (items: ClipboardItem[]) => {
+      const blob = await items[0].getType("image/png");
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      Object.assign(window, { copiedCanvas: { type: blob.type, width: bitmap.width, height: bitmap.height, background: Array.from(context.getImageData(5, 5, 1, 1).data), object: Array.from(context.getImageData(40, 40, 1, 1).data) } });
+    } });
+  });
+  await page.getByRole("button", { name: "Copy canvas to clipboard" }).click();
+  await expect(page.getByRole("status")).toHaveText("Canvas copied to clipboard");
+  const bounds = await host.boundingBox();
+  const copied = await page.evaluate(() => (window as unknown as { copiedCanvas: { type: string; width: number; height: number; background: number[]; object: number[] } }).copiedCanvas);
+  expect(copied).toEqual({ type: "image/png", width: Math.round(bounds!.width), height: Math.round(bounds!.height), background: [37, 37, 37, 255], object: [255, 0, 0, 255] });
+});
+
+test("reports clipboard write failures", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "write", { configurable: true, value: () => Promise.reject(new Error("Permission denied")) });
+  });
+  await page.getByRole("button", { name: "Copy canvas to clipboard" }).click();
+  await expect(page.getByRole("status")).toHaveText("Unable to copy canvas: Permission denied");
+});
+
+test("writes a PNG to the Chromium clipboard", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Clipboard read permissions are Chromium-specific");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Copy canvas to clipboard" }).click();
+  await expect(page.getByRole("status")).toHaveText("Canvas copied to clipboard");
+  expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("image/png");
+});
+
 test("paints, restores, undoes and saves selected image masks", async ({ page }) => {
   await page.goto("/");
   const host = page.locator("[data-canvas-host]");

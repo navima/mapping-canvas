@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
+import type { Stage as KonvaStage } from "konva/lib/Stage";
 import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
@@ -191,6 +192,7 @@ function getSegmentDistance(segment: { start: Point; end: Point }): number {
 }
 
 type CanvasViewportProps = {
+  stageRef: React.RefObject<KonvaStage | null>;
   document: ProjectDocument;
   camera: CameraTransform;
   assetStore: AssetStore;
@@ -218,6 +220,7 @@ type CanvasViewportProps = {
 };
 
 export default function CanvasViewport({
+  stageRef,
   document,
   camera,
   assetStore,
@@ -865,6 +868,7 @@ export default function CanvasViewport({
     >
       {size.width > 0 && size.height > 0 && (
         <Stage
+          ref={stageRef}
           width={size.width}
           height={size.height}
           onMouseDown={(event) => logHitDetection("stage:mousedown", event, activeTool)}
