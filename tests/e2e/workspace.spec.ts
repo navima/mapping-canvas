@@ -832,7 +832,17 @@ test("lays an optional road label along its smoothed path", async ({ page }) => 
   await canvas.click({ position: { x: 340, y: 320 } });
   await canvas.dblclick({ position: { x: 420, y: 240 } });
 
+  await page.getByRole("slider", { name: "Path opacity" }).evaluate((element: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, "0.4");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ stroke: () => string; opacity: () => number }> }> } }).Konva;
+    return konva.stages[0].find("Line").find((line) => line.stroke() === "#ba6e3d")?.opacity();
+  })).toBe(0.4);
+
   await page.getByRole("textbox", { name: "Path label", exact: true }).fill("Old Road");
+  await expect(page.getByRole("button", { name: "Old Road, path, Labels" })).toBeVisible();
   await page.getByRole("combobox", { name: "Path label font" }).selectOption("DM Mono");
   const fontSize = page.getByRole("spinbutton", { name: "Path label font size" });
   await fontSize.fill("24");
@@ -842,19 +852,20 @@ test("lays an optional road label along its smoothed path", async ({ page }) => 
   await page.getByRole("checkbox", { name: "Path label glow" }).check();
   await page.getByRole("combobox", { name: "Path label background" }).selectOption("builtin:paper");
   const renderedLabels = await page.evaluate(() => {
-    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ text: () => string; data: () => string; fontFamily: () => string; fontSize: () => number; letterSpacing: () => number; fill: () => string; shadowEnabled: () => boolean }> }> } }).Konva;
-    return konva.stages[0].find("TextPath").map((label) => ({ text: label.text(), data: label.data(), fontFamily: label.fontFamily(), fontSize: label.fontSize(), letterSpacing: label.letterSpacing(), fill: label.fill(), shadowEnabled: label.shadowEnabled() }));
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ text: () => string; data: () => string; fontFamily: () => string; fontSize: () => number; letterSpacing: () => number; fill: () => string; shadowEnabled: () => boolean; opacity: () => number }> }> } }).Konva;
+    return konva.stages[0].find("TextPath").map((label) => ({ text: label.text(), data: label.data(), fontFamily: label.fontFamily(), fontSize: label.fontSize(), letterSpacing: label.letterSpacing(), fill: label.fill(), shadowEnabled: label.shadowEnabled(), opacity: label.opacity() }));
   });
   expect(renderedLabels).toHaveLength(1);
   expect(renderedLabels[0].text).toBe("Old Road");
   expect(renderedLabels[0].data).toContain(" L ");
-  expect(renderedLabels[0]).toMatchObject({ fontFamily: "DM Mono", fontSize: 24, letterSpacing: 2, fill: "#123456", shadowEnabled: true });
+  expect(renderedLabels[0]).toMatchObject({ fontFamily: "DM Mono", fontSize: 24, letterSpacing: 2, fill: "#123456", shadowEnabled: true, opacity: 1 });
   await expect.poll(() => page.evaluate(() => {
-    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ fillPatternImage: () => CanvasImageSource | undefined }> }> } }).Konva;
-    return konva.stages[0].find("Line").filter((line) => Boolean(line.fillPatternImage())).length;
-  })).toBe(1);
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ fillPatternImage: () => CanvasImageSource | undefined; getAbsoluteOpacity: () => number }> }> } }).Konva;
+    return konva.stages[0].find("Line").filter((line) => Boolean(line.fillPatternImage())).map((line) => line.getAbsoluteOpacity());
+  })).toEqual([1]);
 
   await page.getByRole("textbox", { name: "Path label", exact: true }).fill("");
+  await expect(page.getByRole("button", { name: "Path 1, path, Labels" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => unknown[] }> } }).Konva;
     return konva.stages[0].find("TextPath").length;
@@ -2256,6 +2267,7 @@ test("labels regions and reports their calibrated area", async ({ page }) => {
   await expect(page.getByLabel("Region area")).toHaveText("16,800 canvas units²");
   const label = page.getByRole("textbox", { name: "Region label", exact: true });
   await label.fill("Meadow");
+  await expect(page.getByRole("button", { name: "Meadow, area, Labels" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ id: () => string; text: () => string; x: () => number; y: () => number }> }> } }).Konva;
     const text = konva.stages[0].find("Text").find((node) => node.id().startsWith("area-label-"));

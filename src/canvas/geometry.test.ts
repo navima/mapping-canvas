@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 
 describe("area geometry", () => {
   it("creates text paths that follow straight and smoothed path geometry", () => {
@@ -38,6 +38,13 @@ describe("area geometry", () => {
     expect(visible[visible.length - 1].x).toBeCloseTo(100);
     expect(leftAligned[0].x + 10).toBeCloseTo(50);
     expect(rightAligned[rightAligned.length - 1].x - 10).toBeCloseTo(50);
+  });
+
+  it("reverses path text when its midpoint tangent points left", () => {
+    const leftwardBend = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 100 }, { x: 0, y: 100 }];
+
+    expect(getUprightPathTextPoints(leftwardBend)).toEqual([...leftwardBend].reverse());
+    expect(getUprightPathTextPoints([{ x: 0, y: 0 }, { x: 100, y: 20 }])).toEqual([{ x: 0, y: 0 }, { x: 100, y: 20 }]);
   });
 
   const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];

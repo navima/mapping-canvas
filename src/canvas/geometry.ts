@@ -237,6 +237,17 @@ export function getPathTextPoints(points: Point[], alignment: "left" | "center" 
   ];
 }
 
+export function getUprightPathTextPoints(points: Point[]): Point[] {
+  if (points.length < 2) return points;
+  const distances = getPathDistances(points);
+  const totalLength = distances[distances.length - 1];
+  const midpoint = totalLength / 2;
+  const offset = Math.min(midpoint, Math.max(0.5, totalLength * 0.01));
+  const before = pointAtPathDistance(points, distances, midpoint - offset);
+  const after = pointAtPathDistance(points, distances, midpoint + offset);
+  return after.x < before.x ? [...points].reverse() : points;
+}
+
 export function getPathTextData(points: Point[], smoothness: number): string {
   if (points.length < 2) return "";
   const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), tension: smoothness });

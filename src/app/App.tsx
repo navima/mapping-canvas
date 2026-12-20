@@ -92,7 +92,8 @@ export default function App() {
         typeCounts[object.type] += 1;
         const typeName = object.type[0].toUpperCase() + object.type.slice(1);
         const fallbackName = `${typeName} ${typeCounts[object.type]}`;
-        const name = object.type === "label" ? object.text.trim() || fallbackName : fallbackName;
+        const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
+        const name = labelText.trim() || fallbackName;
         return { object, name };
       });
     return { layer, objects };
@@ -214,6 +215,7 @@ export default function App() {
       smoothness: 0.5,
       stroke: kind === "river" ? "#5f86a6" : document.styles.path.stroke,
       strokeWidth: kind === "river" ? 8 : document.styles.path.strokeWidth,
+      opacity: 1,
     };
     execute({ type: "object.add", object: path });
     setSelectedObjectId(path.id);
@@ -1037,6 +1039,7 @@ export default function App() {
                 <DropdownInput label="Type" aria-label="Path kind" value={selectedPath.kind} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { kind: event.currentTarget.value as "road" | "river", stroke: event.currentTarget.value === "river" ? "#5f86a6" : document.styles.path.stroke, strokeWidth: event.currentTarget.value === "river" ? 8 : document.styles.path.strokeWidth } })}><option value="road">Road</option><option value="river">River</option></DropdownInput>
                 <ColorInput label="Color" aria-label="Path color" value={selectedPath.stroke} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { stroke: event.currentTarget.value } })} />
                 <NumericInput label="Width" aria-label="Path width" min="1" step="1" value={selectedPath.strokeWidth} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { strokeWidth: Math.max(1, Number(event.currentTarget.value)) } })} />
+                <SliderInput label="Opacity (%)" aria-label="Path opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedPath.opacity} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { opacity: Number(event.currentTarget.value) } })} />
                 <SliderInput label="Smoothness (%)" aria-label="Path smoothness" min="0" max="1" step="0.01" displayScale={100} value={smoothnessDraft?.objectId === selectedPath.id ? smoothnessDraft.smoothness : selectedPath.smoothness} onChange={(event) => setSmoothnessDraft({ objectId: selectedPath.id, smoothness: Number(event.currentTarget.value) })} onPointerUp={commitSmoothnessDraft} onKeyUp={commitSmoothnessDraft} onBlur={commitSmoothnessDraft} />
                 <NumericInput label="Rotation" aria-label="Path rotation" step="1" value={selectedPath.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedPath.id, updates: { rotation: Number(event.currentTarget.value) } })} />
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedPath.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete path</button>

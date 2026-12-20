@@ -61,7 +61,7 @@ describe("project document foundation", () => {
     const path = { ...base, id: "path", type: "path", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], stroke: "#000000", strokeWidth: 2, label: undefined };
     const area = { ...base, id: "area", type: "area", points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }], fill: "#ffffff", outline: "#000000" };
     const legacy = parseProjectDocument({ ...project, objects: [path, area] });
-    expect(legacy.objects).toMatchObject([{ smoothness: 0 }, { smoothness: 0, opacity: 1, borderOpacity: 1 }]);
+    expect(legacy.objects).toMatchObject([{ smoothness: 0, opacity: 1 }, { smoothness: 0, opacity: 1, borderOpacity: 1 }]);
     const labeledPath = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { label: "River" } });
     expect(parseProjectDocument(JSON.parse(JSON.stringify(labeledPath))).objects[0]).toMatchObject({ label: "River" });
     const labeled = applyCommand(legacy, { type: "object.update", objectId: "area", updates: { label: "Meadow" } });
@@ -69,6 +69,9 @@ describe("project document foundation", () => {
     expect(() => parseProjectDocument({ ...project, objects: [{ ...area, label: 123 }] })).toThrow();
     const updated = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness: 0.75 } });
     expect(updated.objects).toMatchObject([{ smoothness: 0.75 }, { smoothness: 0 }]);
+    const translucent = applyCommand(legacy, { type: "object.update", objectId: "path", updates: { opacity: 0.4 } });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(translucent))).objects[0]).toMatchObject({ opacity: 0.4 });
+    for (const opacity of [-0.1, 1.1, Infinity]) expect(() => applyCommand(legacy, { type: "object.update", objectId: "path", updates: { opacity } })).toThrow();
     for (const smoothness of [-0.1, 1.1, Infinity]) {
       expect(() => parseProjectDocument({ ...project, objects: [{ ...area, smoothness }] })).toThrow();
       expect(() => applyCommand(legacy, { type: "object.update", objectId: "path", updates: { smoothness } })).toThrow();

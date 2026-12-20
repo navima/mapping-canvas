@@ -25,7 +25,7 @@ The MVP has four object types:
 | Image | Place a map, scan, or other visual reference | Image source, position, rotation, size, opacity |
 | Label | Name a town, landmark, or other place | Text, position, rotation, typography, color, alignment |
 | Area | Draw a filled region or border | Closed vector geometry, position, rotation, fill, outline |
-| Path | Draw a road, route, or other line | Vector geometry, position, rotation, stroke, width, dash style, optional path-aligned label |
+| Path | Draw a road, route, or other line | Vector geometry, position, rotation, stroke, width, opacity, dash style, optional path-aligned label |
 
 Every object has a stable identity, a type, a position, a rotation, an editable z-order within its layer, and membership in exactly one layer. Geometry-based objects store their vector geometry in object-local coordinates and use the object's position and rotation as a transform. Image dimensions and vector geometry must have defined editing controls in the property window.
 

@@ -91,6 +91,7 @@ const pathSchema = objectBaseSchema.extend({
   smoothness: z.number().min(0).max(1).finite().default(0),
   stroke: z.string(),
   strokeWidth: z.number().positive().finite(),
+  opacity: z.number().min(0).max(1).finite().default(1),
 });
 
 const canvasObjectSchema = z.discriminatedUnion("type", [

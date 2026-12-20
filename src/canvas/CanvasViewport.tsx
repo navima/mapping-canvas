@@ -7,7 +7,7 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
-import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -840,7 +840,8 @@ export default function CanvasViewport({
                   : 0;
                 const visiblePathLength = visiblePathPoints.slice(1).reduce((length, point, index) => length + Math.hypot(point.x - visiblePathPoints[index].x, point.y - visiblePathPoints[index].y), 0);
                 const pathTextAlignment = pathLabelStyle && visiblePathLength > 2 * pathLabelHalfTextWidth ? pathLabelStyle.alignment : "center";
-                const pathTextPoints = getPathTextPoints(visiblePathPoints, pathTextAlignment, pathLabelHalfTextWidth);
+                const uprightPathPoints = getUprightPathTextPoints(visiblePathPoints);
+                const pathTextPoints = getPathTextPoints(uprightPathPoints, pathTextAlignment, pathLabelHalfTextWidth);
                 const pathTextData = pathLabel ? getPathTextData(pathTextPoints, 0) : "";
                 const pathLabelFontSize = pathLabelStyle ? pathLabelStyle.fontSize / camera.scale : 0;
                 const pathLabelCollider = pathLabel && pathLabelStyle ? getLabelCollider(pathLabel, pathLabelFontSize, pathLabelStyle.fontFamily, pathLabelStyle.letterSpacing / camera.scale) : null;
@@ -867,8 +868,8 @@ export default function CanvasViewport({
                       </>
                     ) : (
                       <>
-                        <Line points={points} tension={smoothness} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} lineCap="round" lineJoin="round" />
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} hitStrokeWidth={Math.max(object.strokeWidth + 8, 16) / camera.scale} lineCap="round" lineJoin="round" />
+                        <Line points={points} tension={smoothness} stroke="#18211d" strokeWidth={(object.strokeWidth + 4) / camera.scale} opacity={object.opacity} lineCap="round" lineJoin="round" listening={false} />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} stroke={object.stroke} strokeWidth={object.strokeWidth / camera.scale} opacity={object.opacity} hitStrokeWidth={Math.max(object.strokeWidth + 8, 16) / camera.scale} lineCap="round" lineJoin="round" />
                         {pathLabelStyle?.background && pathLabelRibbon.length > 0 && <PathLabelBackground background={pathLabelStyle.background} assetStore={assetStore} ribbon={pathLabelRibbon} fontSize={pathLabelFontSize} />}
                         {pathLabel && pathTextData && pathLabelStyle && Array.from({ length: Math.max(1, pathLabelStyle.glowEnabled ? Math.ceil(pathLabelStyle.glowStrength) : 1) }, (_, index) => <TextPath
                           key={index}
