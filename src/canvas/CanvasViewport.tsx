@@ -8,17 +8,18 @@ import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { nearestGeometrySegment } from "./geometry";
-import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelTextCenterOffset, getPositionPreservingLabelAnchor } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
 const measurementScreenEpsilon = 15;
 
 function getLabelBounds(colliderWidth: number, alignment: LabelAlignment, fontSize: number, background: LabelBackground | null) {
-  const backgroundX = -10 + getLabelAnchorOffset(alignment, 20);
-  const backgroundWidth = colliderWidth - 20;
+  const padding = getLabelPadding(fontSize);
+  const backgroundX = -padding + getLabelAnchorOffset(alignment, 2 * padding);
+  const backgroundWidth = colliderWidth - 2 * padding;
   const edgeWidth = background?.type === "builtin" ? 5 * fontSize / 18 : 0;
-  const hitX = Math.min(-10, backgroundX - edgeWidth);
-  const hitWidth = Math.max(-10 + colliderWidth, backgroundX + backgroundWidth + edgeWidth) - hitX;
+  const hitX = Math.min(-padding, backgroundX - edgeWidth);
+  const hitWidth = Math.max(-padding + colliderWidth, backgroundX + backgroundWidth + edgeWidth) - hitX;
   return { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth };
 }
 
@@ -39,13 +40,14 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height, font
   const image = loaded && loaded.source === source ? loaded.image : null;
   if (!image) return null;
   const patternScale = fontSize / 18;
+  const padding = getLabelPadding(fontSize);
   const edgeWidth = 5 * patternScale;
   const edgeOverlap = background.type === "builtin" ? edgeWidth / 2 : 0;
   return (
     <Group listening={false}>
-      <Rect x={x - edgeOverlap} y={-5} width={width + 2 * edgeOverlap} height={height} fillPatternImage={image} fillPatternRepeat="repeat" fillPatternScaleX={patternScale} fillPatternScaleY={patternScale} imageSmoothingEnabled />
+      <Rect x={x - edgeOverlap} y={-padding / 2} width={width + 2 * edgeOverlap} height={height} fillPatternImage={image} fillPatternRepeat="repeat" fillPatternScaleX={patternScale} fillPatternScaleY={patternScale} imageSmoothingEnabled />
       {background.type === "builtin" && [x - edgeWidth, x + width].map((edge) => (
-        <Rect key={edge} x={edge} y={-5} width={edgeWidth} height={height} cornerRadius={2 * patternScale} stroke="#9e784b" strokeWidth={0.5 * patternScale} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: edgeWidth, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
+        <Rect key={edge} x={edge} y={-padding / 2} width={edgeWidth} height={height} cornerRadius={2 * patternScale} stroke="#9e784b" strokeWidth={0.5 * patternScale} fillLinearGradientStartPoint={{ x: 0, y: 0 }} fillLinearGradientEndPoint={{ x: edgeWidth, y: 0 }} fillLinearGradientColorStops={[0, "#a97947", 0.45, "#e8c99a", 1, "#a97947"]} />
       ))}
     </Group>
   );
@@ -311,16 +313,17 @@ export default function CanvasViewport({
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
           const style = resolveLabelStyle(document, object);
+          const padding = getLabelPadding(style.fontSize);
           const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
           const { hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
-          const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
-          const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
+          const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
+          const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 2 * padding);
           const angle = (-rotation * Math.PI) / 180;
-          const deltaX = position.x - labelPosition.x - anchorOffset;
-          const deltaY = position.y - labelPosition.y;
+          const deltaX = (position.x - labelPosition.x) * camera.scale - anchorOffset;
+          const deltaY = (position.y - labelPosition.y) * camera.scale;
           const localX = deltaX * Math.cos(angle) - deltaY * Math.sin(angle) + anchorOffset;
           const localY = deltaX * Math.sin(angle) + deltaY * Math.cos(angle);
-          if (localX >= hitX && localX <= hitX + hitWidth && localY >= -5 && localY <= collider.height - 5) return object;
+          if (localX >= hitX && localX <= hitX + hitWidth && localY >= -padding / 2 && localY <= collider.height - padding / 2) return object;
         } else if (object.type === "image") {
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
           const angle = (-rotation * Math.PI) / 180;
@@ -810,20 +813,23 @@ export default function CanvasViewport({
               const text = draftText?.objectId === object.id ? draftText.text : object.text;
               const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
               const style = resolveLabelStyle(document, object);
+              const padding = getLabelPadding(style.fontSize);
               const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
               const { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
               const selected = selectedObjectId === object.id;
-              const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text);
-              const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 20);
+              const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
+              const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 2 * padding);
               const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
               const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
+              const textScale = getLabelTextScale(style.fontSize);
+              const letterSpacing = getLabelLetterSpacing(style.fontSize, style.letterSpacing) / textScale;
               const leaderEnd = leaderPreview?.objectId === object.id ? leaderPreview.point : object.leaderEnd;
               const labelCenter = getLabelCenterPosition(
                 position,
                 rotation,
-                getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily, undefined, style.letterSpacing),
-                getLabelBackgroundHeight(text, style.fontSize) - 10,
-                anchorOffset,
+                getLabelTextCenterOffset(text, style.fontSize, style.alignment, style.fontFamily, undefined, style.letterSpacing) / camera.scale,
+                (getLabelBackgroundHeight(text, style.fontSize) - padding) / camera.scale,
+                anchorOffset / camera.scale,
               );
 
               return (
@@ -831,15 +837,17 @@ export default function CanvasViewport({
                   {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
                   <Group
                   id={`label-${object.id}`}
-                  x={position.x + anchorOffset}
+                  x={position.x + anchorOffset / camera.scale}
                   y={position.y}
                   rotation={rotation}
                   offsetX={anchorOffset}
+                  scaleX={1 / camera.scale}
+                  scaleY={1 / camera.scale}
                 >
                   <Rect
                     id={`label-hit-${object.id}`}
                     x={hitX}
-                    y={-5}
+                    y={-padding / 2}
                     width={hitWidth}
                     height={collider.height}
                     fill="#ffffff"
@@ -855,15 +863,15 @@ export default function CanvasViewport({
                   {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={backgroundX} width={backgroundWidth} height={getLabelBackgroundHeight(text, style.fontSize)} fontSize={style.fontSize} />}
                   {selected && (
                     <Rect
-                      x={backgroundX - edgeWidth - 2 / camera.scale}
-                      y={-5 - 2 / camera.scale}
-                      width={backgroundWidth + 2 * edgeWidth + 4 / camera.scale}
-                      height={getLabelBackgroundHeight(text, style.fontSize) + 4 / camera.scale}
+                      x={backgroundX - edgeWidth - 2}
+                      y={-padding / 2 - 2}
+                      width={backgroundWidth + 2 * edgeWidth + 4}
+                      height={getLabelBackgroundHeight(text, style.fontSize) + 4}
                       fillEnabled={false}
                       stroke="#789b50"
-                      strokeWidth={1 / camera.scale}
-                      dash={[4 / camera.scale, 3 / camera.scale]}
-                      cornerRadius={2 / camera.scale}
+                      strokeWidth={1}
+                      dash={[4, 3]}
+                      cornerRadius={2}
                       listening={false}
                     />
                   )}
@@ -873,15 +881,17 @@ export default function CanvasViewport({
                       <Text
                         key={`glow-${index}`}
                         text={text}
-                        fontSize={style.fontSize}
+                        fontSize={style.fontSize / textScale}
                         fontFamily={style.fontFamily}
-                        letterSpacing={style.letterSpacing}
+                        letterSpacing={letterSpacing}
+                        scaleX={textScale}
+                        scaleY={textScale}
                         wrap="none"
                         align={style.alignment}
                         fill={style.color}
                         shadowEnabled
                         shadowColor={style.glowColor}
-                        shadowBlur={style.glowBlur + style.glowSize}
+                        shadowBlur={(style.glowBlur + style.glowSize) / textScale}
                         shadowOffsetX={0}
                         shadowOffsetY={0}
                         shadowOpacity={layerStrength}
@@ -892,9 +902,11 @@ export default function CanvasViewport({
                   {glowLayerCount === 0 && (
                     <Text
                       text={text}
-                      fontSize={style.fontSize}
+                      fontSize={style.fontSize / textScale}
                       fontFamily={style.fontFamily}
-                      letterSpacing={style.letterSpacing}
+                      letterSpacing={letterSpacing}
+                      scaleX={textScale}
+                      scaleY={textScale}
                       wrap="none"
                       align={style.alignment}
                       fill={style.color}

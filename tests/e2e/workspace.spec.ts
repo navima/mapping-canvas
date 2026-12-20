@@ -105,6 +105,50 @@ test("mobile viewer opens and navigates a project without editing it", async ({ 
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
+test("fits screen-space labels beside large map images in the mobile viewer", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 80, y: 80 } });
+  await page.getByRole("spinbutton", { name: "Position X" }).fill("2300");
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("2300");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 48;
+    image.height = 32;
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "map.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Image width" }).fill("2000");
+  await expect(page.getByRole("spinbutton", { name: "Image width" })).toHaveValue("2000");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const projectPath = await (await downloadPromise).path();
+  expect(projectPath).not.toBeNull();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Open project file").setInputFiles({ name: "map.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await expect(page.getByRole("status")).toContainText("Loaded map.maproj");
+  await expect.poll(() => canvasScale(page)).toBeLessThan(0.5);
+  const labelBounds = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      id: () => string; getClientRect: () => { x: number; width: number };
+    }> }> } }).Konva;
+    return konva.stages[0].find("Group").find((group) => group.id().startsWith("label-"))!.getClientRect();
+  });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(labelBounds.x).toBeGreaterThanOrEqual(0);
+  expect(labelBounds.x + labelBounds.width).toBeLessThanOrEqual(bounds!.width);
+});
+
 test("keeps the viewer read-only in phone landscape", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true });
   const page = await context.newPage();
@@ -1102,6 +1146,16 @@ test("changes label font size with undo and redo", async ({ page }) => {
   await expect(fontSize).toHaveValue("18");
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(fontSize).toHaveValue("36");
+  const letterSpacing = page.getByRole("spinbutton", { name: "Label letter spacing" });
+  await letterSpacing.fill("3");
+  const renderedSpacing = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      text: () => string; letterSpacing: () => number; getAbsoluteScale: () => { x: number };
+    }> }> } }).Konva;
+    const label = konva.stages[0].find("Text").find((text) => text.text() === "New label")!;
+    return label.letterSpacing() * label.getAbsoluteScale().x;
+  });
+  await expect.poll(renderedSpacing).toBeCloseTo(6, 3);
   await page.getByRole("button", { name: "Right justification" }).click();
   const positionX = page.getByRole("spinbutton", { name: "Position X" });
   const originalX = Number(await positionX.inputValue());
@@ -1110,13 +1164,22 @@ test("changes label font size with undo and redo", async ({ page }) => {
     const context = document.createElement("canvas").getContext("2d")!;
     const width = (size: number) => {
       context.font = `${size}px "DM Sans"`;
-      return Math.max(size, context.measureText("New label").width) + 20;
+      return Math.max(size, context.measureText("New label").width + 8 * 3 * size / 18) + 20;
     };
-    return { before: width(36), after: width(24) };
+    return { before: width(36), after: width(24), reset: width(18) };
   });
   await fontSize.fill("24");
   await fontSize.press("Enter");
   expect(Number(await positionX.inputValue()) + widths.after).toBeCloseTo(originalX + widths.before, 2);
+  await expect.poll(renderedSpacing).toBeCloseTo(4, 3);
+  await expect(letterSpacing).toHaveValue("3");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(fontSize).toHaveValue("36");
+  await expect.poll(renderedSpacing).toBeCloseTo(6, 3);
+  await page.getByRole("button", { name: "Reset font size override" }).click();
+  await expect(fontSize).toHaveValue("18");
+  await expect.poll(renderedSpacing).toBeCloseTo(3, 3);
+  expect(Number(await positionX.inputValue()) + widths.reset).toBeCloseTo(originalX + widths.before, 2);
 });
 
 test("changes label font with undo and redo", async ({ page }) => {
@@ -1799,7 +1862,7 @@ test("keeps label selection close to the background", async ({ page }) => {
     if (delta) {
       await page.mouse.move(bounds!.x + 180, bounds!.y + 140);
       await page.mouse.wheel(0, delta);
-      await expect.poll(async () => (await spacing())?.scale).toBeGreaterThan(1);
+      await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
     }
     for (const alignment of ["Left", "Center", "Right"]) {
       await page.getByRole("button", { name: `${alignment} justification` }).click();
@@ -1854,8 +1917,8 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
     if (delta !== 0) {
       await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
       await page.mouse.wheel(0, delta);
-      if (delta < 0) await expect.poll(async () => (await outline())!.scale).toBeGreaterThan(1);
-      else await expect.poll(async () => (await outline())!.scale).toBeLessThan(1);
+      if (delta < 0) await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+      else await expect.poll(() => canvasScale(page)).toBeLessThan(1);
     }
     for (const [name, cornerRadius] of [["New label, label, Labels", 2], ["Image 1, image, Images", 0]] as const) {
       await page.getByRole("button", { name }).click();
@@ -1868,6 +1931,185 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
         };
       }).toEqual({ strokeWidth: 1, dash: [4, 3], cornerRadius });
     }
+  }
+});
+
+test("keeps existing labels screen sized and selectable while zooming", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("spinbutton", { name: "Label letter spacing" }).fill("3");
+  const dimensions = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      id: () => string; stroke: () => string; width: () => number; height: () => number; getAbsoluteScale: () => { x: number };
+    }> }> } }).Konva;
+    const rectangles = konva.stages[0].find("Rect");
+    const hit = rectangles.find((rectangle) => rectangle.id().startsWith("label-hit-"))!;
+    const outline = rectangles.find((rectangle) => rectangle.stroke() === "#789b50")!;
+    return [hit.width(), hit.height(), outline.width(), outline.height()].map((value) => value * hit.getAbsoluteScale().x);
+  });
+  const original = await dimensions();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  for (const delta of [-700, 1400]) {
+    const previousScale = await canvasScale(page);
+    await page.mouse.move(bounds!.x + 220, bounds!.y + 170);
+    await page.mouse.wheel(0, delta);
+    await expect.poll(() => canvasScale(page)).not.toBe(previousScale);
+    const current = await dimensions();
+    current.forEach((value, index) => expect(value).toBeCloseTo(original[index], 3));
+    await canvas.click({ position: { x: 400, y: 300 } });
+    await expect(page.getByText("Nothing selected")).toBeVisible();
+    await canvas.click({ position: { x: 230, y: 175 } });
+    await expect(page.getByRole("spinbutton", { name: "Font size", exact: true })).toHaveValue("18");
+  }
+});
+
+test("edits and drags rotated screen-space labels with leader lines while zoomed", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await page.getByRole("button", { name: "Right justification" }).click();
+  const rotation = page.getByRole("slider", { name: "Rotation" });
+  await rotation.evaluate((element) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(element, "90");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await rotation.dispatchEvent("pointerup");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 220, bounds!.y + 170);
+  await page.mouse.wheel(0, -700);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
+  const scale = await canvasScale(page);
+  await page.getByRole("checkbox", { name: "Label leader line" }).check();
+  expect(Number(await page.getByRole("spinbutton", { name: "Leader endpoint X" }).inputValue())).toBeCloseTo(220 + 80 / scale, 2);
+  expect(Number(await page.getByRole("spinbutton", { name: "Leader endpoint Y" }).inputValue())).toBeCloseTo(170 + 50 / scale, 2);
+
+  const geometry = () => page.evaluate(() => {
+    type Point = { x: number; y: number };
+    type Node = {
+      id: () => string; stroke: () => string; text: () => string; points: () => number[];
+      width: () => number; height: () => number; getAbsolutePosition: () => Point;
+      getAbsoluteTransform: () => { point: (point: Point) => Point };
+    };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Node[] }> } }).Konva;
+    const stage = konva.stages[0];
+    const group = stage.find("Group").find((node) => node.id().startsWith("label-"))!;
+    const text = stage.find("Text").find((node) => node.text().includes("label"))!;
+    const line = stage.find("Line").find((node) => node.stroke() === "#45584b")!;
+    const points = line.points();
+    return {
+      anchor: group.getAbsolutePosition(),
+      center: text.getAbsoluteTransform().point({ x: text.width() / 2, y: text.height() / 2 }),
+      lineStart: line.getAbsoluteTransform().point({ x: points[0], y: points[1] }),
+    };
+  });
+  const before = await geometry();
+  expect(before.lineStart.x).toBeCloseTo(before.center.x, 1);
+  expect(before.lineStart.y).toBeCloseTo(before.center.y, 1);
+  const text = page.getByRole("textbox", { name: "Label text" });
+  await text.fill("A longer label");
+  await text.blur();
+  const after = await geometry();
+  expect(after.anchor.x).toBeCloseTo(before.anchor.x, 3);
+  expect(after.anchor.y).toBeCloseTo(before.anchor.y, 3);
+  expect(after.lineStart.x).toBeCloseTo(after.center.x, 1);
+  expect(after.lineStart.y).toBeCloseTo(after.center.y, 1);
+
+  const positionX = page.getByRole("spinbutton", { name: "Position X" });
+  const positionY = page.getByRole("spinbutton", { name: "Position Y" });
+  const originalX = Number(await positionX.inputValue());
+  const originalY = Number(await positionY.inputValue());
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.mouse.move(bounds!.x + after.center.x, bounds!.y + after.center.y);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + after.center.x + 20, bounds!.y + after.center.y + 10);
+  await page.mouse.up();
+  expect(Number(await positionX.inputValue())).toBeCloseTo(originalX + 20 / scale, 2);
+  expect(Number(await positionY.inputValue())).toBeCloseTo(originalY + 10 / scale, 2);
+});
+
+test("keeps very small label sizes screen relative when zoomed in", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  const fontSize = page.getByRole("spinbutton", { name: "Font size", exact: true });
+  await fontSize.fill("0.001");
+  await fontSize.press("Enter");
+  await expect(fontSize).toHaveValue("0.001");
+  await page.getByRole("spinbutton", { name: "Label letter spacing" }).fill("2");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 220, bounds!.y + 170);
+  await page.mouse.wheel(0, -9800);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(17000);
+  await expect.poll(() => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      text: () => string; letterSpacing: () => number; getAbsoluteScale: () => { x: number };
+    }> }> } }).Konva;
+    const label = konva.stages[0].find("Text").find((text) => text.text() === "New label")!;
+    return label.letterSpacing() * label.getAbsoluteScale().x;
+  })).toBeCloseTo(2 * 0.001 / 18, 6);
+  const labelBounds = await page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+      id: () => string; stroke: () => string; width: () => number; height: () => number; getAbsoluteScale: () => { x: number };
+    }> }> } }).Konva;
+    const rectangles = konva.stages[0].find("Rect");
+    const hit = rectangles.find((rectangle) => rectangle.id().startsWith("label-hit-"))!;
+    const outline = rectangles.find((rectangle) => rectangle.stroke() === "#789b50")!;
+    const scale = hit.getAbsoluteScale().x;
+    return { hitWidth: hit.width() * scale, hitHeight: hit.height() * scale, outlineWidth: outline.width() * scale, outlineHeight: outline.height() * scale };
+  });
+  expect(labelBounds.hitWidth).toBeLessThan(1);
+  expect(labelBounds.hitHeight).toBeLessThan(1);
+  expect(labelBounds.outlineWidth).toBeLessThan(5);
+  expect(labelBounds.outlineHeight).toBeLessThan(5);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 400, y: 300 } });
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+  await canvas.click({ position: { x: 220, y: 170 } });
+  await expect(fontSize).toHaveValue("0.001");
+  await page.getByRole("combobox", { name: "Label background" }).selectOption({ label: "Papyrus scroll" });
+  for (const alignment of ["Left", "Center", "Right"]) {
+    await page.getByRole("button", { name: `${alignment} justification` }).click();
+    await canvas.click({ position: { x: 400, y: 300 } });
+    await expect(page.getByText("Nothing selected")).toBeVisible();
+    await canvas.click({ position: { x: 220, y: 170 } });
+    await expect(fontSize).toHaveValue("0.001");
+  }
+});
+
+test("creates labels at a consistent screen size across zoom levels", async ({ page }) => {
+  for (const delta of [-250, 250]) {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open label archetypes" }).click();
+    await page.getByRole("spinbutton", { name: "Default label font size" }).fill("24");
+    await page.getByRole("spinbutton", { name: "Default label letter spacing" }).fill("3");
+    await page.getByRole("button", { name: "Close label archetypes" }).first().click();
+    const canvas = page.locator("[data-canvas-host]");
+    const bounds = await canvas.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.mouse.move(bounds!.x + 220, bounds!.y + 170);
+    await page.mouse.wheel(0, delta);
+    await expect.poll(() => canvasScale(page)).not.toBe(1);
+    await page.getByRole("button", { name: "Add label", exact: true }).click();
+    await canvas.click({ position: { x: 220, y: 170 } });
+    const fontSize = page.getByRole("spinbutton", { name: "Font size", exact: true });
+    await expect(fontSize).toHaveValue("24");
+    await expect(page.getByRole("spinbutton", { name: "Label letter spacing" })).toHaveValue("3");
+    await expect.poll(() => page.evaluate(() => {
+      const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
+        text: () => string; letterSpacing: () => number; getAbsoluteScale: () => { x: number };
+      }> }> } }).Konva;
+      const label = konva.stages[0].find("Text").find((text) => text.text() === "New label")!;
+      return label.letterSpacing() * label.getAbsoluteScale().x;
+    })).toBeCloseTo(4, 3);
+    await expect(page.getByRole("button", { name: "Reset font size override" })).toBeDisabled();
   }
 });
 

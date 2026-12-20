@@ -8,16 +8,25 @@ describe("label text anchoring", () => {
     expect(getLabelBackgroundHeight("Town", 18)).toBe(28);
     expect(getLabelBackgroundHeight("Town\nHarbor", 18)).toBe(46);
     expect(getLabelBackgroundHeight("Town\n", 18)).toBe(46);
-    expect(getLabelBackgroundHeight("Town", 8)).toBe(18);
+    expect(getLabelBackgroundHeight("Town", 8)).toBeCloseTo(8 + 80 / 18);
   });
   it("measures the widest line instead of combining lines", () => {
-    expect(getLabelTextBoxWidth("short\nlongest line\n", 12, measureByCharacter)).toBe(140);
-    expect(getLabelTextBoxWidth("\n", 12, measureByCharacter)).toBe(32);
+    expect(getLabelTextBoxWidth("short\nlongest line\n", 12, measureByCharacter)).toBeCloseTo(120 + 40 / 3);
+    expect(getLabelTextBoxWidth("\n", 12, measureByCharacter)).toBeCloseTo(12 + 40 / 3);
   });
 
   it("includes letter spacing in text width", () => {
     const measure = (text: string, _fontSize: number, _fontFamily: string, letterSpacing = 0) => text.length * 10 + Math.max(0, text.length - 1) * letterSpacing;
-    expect(getLabelTextBoxWidth("AB", 12, measure, "DM Sans", 2)).toBe(42);
+    expect(getLabelTextBoxWidth("AB", 12, measure, "DM Sans", 2)).toBeCloseTo(20 + 4 / 3 + 40 / 3);
+  });
+
+  it("scales letter spacing with font size in text layout", () => {
+    const measure = (text: string, fontSize: number, _fontFamily: string, letterSpacing = 0) => text.length * fontSize + Math.max(0, text.length - 1) * letterSpacing;
+    const width = (fontSize: number, spacing: number) => getLabelTextBoxWidth("ABC", fontSize, measure, "DM Sans", spacing) - getLabelTextBoxWidth("ABC", fontSize, measure, "DM Sans", 0);
+    expect(width(18, 3)).toBeCloseTo(6);
+    expect(width(36, 3)).toBeCloseTo(12);
+    expect(width(0.001, 3)).toBeCloseTo(0.001 / 3);
+    expect(width(18, -3)).toBeCloseTo(-6);
   });
 
   it("preserves the right edge when the longest line changes", () => {
@@ -41,8 +50,8 @@ describe("label text anchoring", () => {
     expect(center.y).toBeCloseTo(-10);
   });
 
-  it.each([["left", 15], ["center", 25], ["right", 35]] as const)("centers on visible text for %s justification", (alignment, expected) => {
-    expect(getLabelTextCenterOffset("abc", 12, alignment, "DM Sans", measureByCharacter)).toBe(expected);
+  it.each([["left", 15], ["center", 15], ["right", 15]] as const)("centers on visible text for %s justification", (alignment, expected) => {
+    expect(getLabelTextCenterOffset("abc", 12, alignment, "DM Sans", measureByCharacter)).toBeCloseTo(expected);
   });
 
   it("keeps the right edge fixed when right-justified text changes", () => {
@@ -74,8 +83,8 @@ describe("label text anchoring", () => {
     const newWidth = getLabelTextBoxWidth(nextText, label.fontSize, measureByCharacter);
     const nextPosition = getPositionPreservingLabelAnchor(label, nextText, measureByCharacter);
 
-    expect(nextPosition.x + newWidth / 2 * Math.cos(Math.PI / 2)).toBeCloseTo(label.position.x + oldWidth / 2 * Math.cos(Math.PI / 2));
-    expect(nextPosition.y + newWidth / 2 * Math.sin(Math.PI / 2)).toBeCloseTo(label.position.y + oldWidth / 2 * Math.sin(Math.PI / 2));
+    expect(nextPosition.x + newWidth / 2).toBeCloseTo(label.position.x + oldWidth / 2);
+    expect(nextPosition.y).toBeCloseTo(label.position.y);
   });
 
   it("does not shift left-justified text", () => {
@@ -119,7 +128,16 @@ describe("label text anchoring", () => {
     const oldWidth = getLabelTextBoxWidth(label.text, label.fontSize, measure, label.fontFamily);
     const newWidth = getLabelTextBoxWidth(label.text, 24, measure, label.fontFamily);
 
-    expect(nextPosition.x).toBeCloseTo(label.position.x);
-    expect(nextPosition.y + newWidth * factor).toBeCloseTo(label.position.y + oldWidth * factor);
+    expect(nextPosition.x + newWidth * factor).toBeCloseTo(label.position.x + oldWidth * factor);
+    expect(nextPosition.y).toBeCloseTo(label.position.y);
+  });
+
+  it("converts anchor adjustments from screen to project coordinates", () => {
+    const label = { text: "Town", fontSize: 18, alignment: "right" as const, rotation: 0, position: { x: 100, y: 40 } };
+    const measure = (text: string, size: number) => text.length * size;
+    const position = getPositionPreservingLabelAnchor(label, "Township", measure, 18, 0, 4);
+    const oldWidth = getLabelTextBoxWidth(label.text, 18, measure);
+    const newWidth = getLabelTextBoxWidth("Township", 18, measure);
+    expect(position.x + newWidth / 4).toBeCloseTo(label.position.x + oldWidth / 4);
   });
 });

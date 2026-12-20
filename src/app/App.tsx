@@ -163,6 +163,8 @@ export default function App() {
     const topZOrder = document.objects
       .filter((object) => object.layerId === layer.id)
       .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    const archetypeId = document.labelArchetypes?.find((archetype) => archetype.id === "default")?.id;
+    const fontSize = resolveLabelArchetypeStyle(document, archetypeId).fontSize;
     const label: CanvasObject = {
       id: crypto.randomUUID(),
       type: "label",
@@ -171,9 +173,9 @@ export default function App() {
       rotation: 0,
       zOrder: topZOrder + 1,
       styleOverrides: {},
-      archetypeId: document.labelArchetypes?.find((archetype) => archetype.id === "default")?.id,
+      archetypeId,
       text: "New label",
-      fontSize: document.styles.label.fontSize,
+      fontSize,
       color: document.styles.label.color,
       alignment: document.styles.label.alignment,
     };
@@ -470,7 +472,7 @@ export default function App() {
         objectId: selectedLabel.id,
         updates: {
           text: textDraft.text,
-          position: getPositionPreservingLabelAnchor({ ...selectedLabel, ...style }, textDraft.text),
+          position: getPositionPreservingLabelAnchor({ ...selectedLabel, ...style }, textDraft.text, undefined, style.fontSize, style.letterSpacing, camera.scale),
         },
       });
     }
@@ -525,7 +527,7 @@ export default function App() {
     let position: Point | undefined;
     if (property === "letterSpacing" && typeof value === "number") {
       const style = resolveLabelStyle(document, label);
-      position = getPositionPreservingLabelAnchor({ ...label, ...style }, label.text, undefined, style.fontSize, value);
+      position = getPositionPreservingLabelAnchor({ ...label, ...style }, label.text, undefined, style.fontSize, value, camera.scale);
     }
     execute({
       type: "object.update",
@@ -550,16 +552,18 @@ export default function App() {
       const currentStyle = resolveLabelStyle(document, label);
       const inheritedStyle = resolveLabelArchetypeStyle(document, archetypeId);
       position = getPositionPreservingLabelAnchor(
-        { ...label, fontSize: currentStyle.fontSize, fontFamily: currentStyle.fontFamily, alignment: currentStyle.alignment },
+        { ...label, ...currentStyle },
         label.text,
         undefined,
         inheritedStyle.fontSize,
+        currentStyle.letterSpacing,
+        camera.scale,
       );
     }
     if (property === "letterSpacing") {
       const currentStyle = resolveLabelStyle(document, label);
       const inheritedStyle = resolveLabelArchetypeStyle(document, archetypeId);
-      position = getPositionPreservingLabelAnchor({ ...label, ...currentStyle }, label.text, undefined, currentStyle.fontSize, inheritedStyle.letterSpacing);
+      position = getPositionPreservingLabelAnchor({ ...label, ...currentStyle }, label.text, undefined, currentStyle.fontSize, inheritedStyle.letterSpacing, camera.scale);
     }
     execute({
       type: "object.update",
@@ -581,7 +585,7 @@ export default function App() {
           archetypeId: label.archetypeId ?? "default",
           styleOverrides: { ...getLegacyLabelOverrides(label), fontSize: value },
           fontSize: value,
-          position: getPositionPreservingLabelAnchor({ ...label, fontSize: style.fontSize, fontFamily: style.fontFamily, alignment: style.alignment }, label.text, undefined, value),
+          position: getPositionPreservingLabelAnchor({ ...label, ...style }, label.text, undefined, value, style.letterSpacing, camera.scale),
         },
       });
     }
@@ -909,7 +913,7 @@ export default function App() {
                   <NumericInput label="X" key={`${selectedLabel.id}-x-${selectedLabel.position.x}`} aria-label="Position X" step="1" defaultValue={selectedLabel.position.x} onDragPreview={(value) => updateLabelPosition(selectedLabel.id, "x", value)} onBlur={(event) => updateLabelPosition(selectedLabel.id, "x", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                   <NumericInput label="Y" key={`${selectedLabel.id}-y-${selectedLabel.position.y}`} aria-label="Position Y" step="1" defaultValue={selectedLabel.position.y} onDragPreview={(value) => updateLabelPosition(selectedLabel.id, "y", value)} onBlur={(event) => updateLabelPosition(selectedLabel.id, "y", event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                 </div>
-                <CheckboxInput label="Leader line" aria-label="Label leader line" checked={Boolean(selectedLabel.leaderEnd)} onChange={(event) => updateLabelLeaderEnd(selectedLabel.id, event.currentTarget.checked ? { x: selectedLabel.position.x + 80, y: selectedLabel.position.y + 50 } : null)} />
+                <CheckboxInput label="Leader line" aria-label="Label leader line" checked={Boolean(selectedLabel.leaderEnd)} onChange={(event) => updateLabelLeaderEnd(selectedLabel.id, event.currentTarget.checked ? { x: selectedLabel.position.x + 80 / camera.scale, y: selectedLabel.position.y + 50 / camera.scale } : null)} />
                 {selectedLabel.leaderEnd && <div className="property-row">
                   <NumericInput label="Endpoint X" aria-label="Leader endpoint X" step="1" value={selectedLabel.leaderEnd.x} onChange={(event) => { const x = Number(event.currentTarget.value); if (Number.isFinite(x)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, x }); }} />
                   <NumericInput label="Endpoint Y" aria-label="Leader endpoint Y" step="1" value={selectedLabel.leaderEnd.y} onChange={(event) => { const y = Number(event.currentTarget.value); if (Number.isFinite(y)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, y }); }} />
