@@ -56,6 +56,16 @@ describe("property inputs", () => {
     expect((number as HTMLInputElement).value).toBe("100");
   });
 
+  it("fills sliders relative to their minimum and maximum", () => {
+    render(<SliderInput label="Rotation" min="-180" max="180" defaultValue={0} />);
+    const slider = screen.getByRole("slider");
+    expect(slider.style.getPropertyValue("--slider-fill")).toBe("50%");
+    fireEvent.change(slider, { target: { value: "-180" } });
+    expect(slider.style.getPropertyValue("--slider-fill")).toBe("0%");
+    fireEvent.change(slider, { target: { value: "180" } });
+    expect(slider.style.getPropertyValue("--slider-fill")).toBe("100%");
+  });
+
   it("reports choices and exposes their selected state", () => {
     const changed = vi.fn();
     const reset = vi.fn();

@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { RotateCcw } from "lucide-react";
 
@@ -107,11 +107,14 @@ export function SliderInput({ label, className, reset, displayScale = 1, ...prop
   const [uncontrolledValue, setUncontrolledValue] = useState(props.defaultValue ?? 50);
   const [draft, setDraft] = useState<string | null>(null);
   const value = Number(props.value ?? uncontrolledValue);
+  const minimum = Number(props.min ?? 0);
+  const maximum = Number(props.max ?? 100);
+  const fill = maximum > minimum ? Math.min(100, Math.max(0, (value - minimum) / (maximum - minimum) * 100)) : 0;
   const inputLabel = typeof props["aria-label"] === "string" ? props["aria-label"] : typeof label === "string" ? label : "Slider";
   const scaled = (amount: string | number | undefined) => amount === undefined ? undefined : Number(amount) * displayScale;
   useLayoutEffect(() => { onBlurRef.current = props.onBlur; }, [props.onBlur]);
 
-  return <Field label={label} className={className} reset={reset}><div className="slider-control"><input type="range" {...props} ref={rangeRef} onChange={(event) => {
+  return <Field label={label} className={className} reset={reset}><div className="slider-control"><input type="range" {...props} ref={rangeRef} style={{ ...props.style, "--slider-fill": `${fill}%` } as CSSProperties} onChange={(event) => {
     setUncontrolledValue(event.currentTarget.value);
     props.onChange?.(event);
   }} /><input type="number" aria-label={`${inputLabel} value`} min={scaled(props.min)} max={scaled(props.max)} step={props.step === "any" ? "any" : scaled(props.step)} disabled={props.disabled} readOnly={props.readOnly} value={draft ?? String(Number((value * displayScale).toPrecision(15)))} onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={(event) => {

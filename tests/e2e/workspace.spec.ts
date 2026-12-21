@@ -645,6 +645,7 @@ test("drag reorders objects and their canvas stacking with undo and redo", async
   await page.getByRole("button", { name: "Redo" }).click();
   await expect.poll(names).toEqual(["North Alpha", "North Gamma", "South Beta"]);
   await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Open objects search" }).click();
   await page.getByRole("searchbox", { name: "Search objects" }).fill("North");
   await alpha.dragTo(gamma, { targetPosition: { x: 20, y: 4 } });
   await expect.poll(names).toEqual(["North Alpha", "North Gamma"]);
@@ -656,6 +657,77 @@ test("drag reorders objects and their canvas stacking with undo and redo", async
   await movedBeta.dragTo(alpha, { targetPosition: { x: 20, y: 4 } });
   await expect(movedBeta).toBeVisible();
   await expect.poll(names).toEqual(["North Alpha", "North Gamma"]);
+});
+
+test("empty sidebar searches close when focus leaves", async ({ page }) => {
+  await page.goto("/");
+  for (const section of ["objects", "properties"]) {
+    const search = page.getByRole("searchbox", { name: `Search ${section}` });
+    await page.getByRole("button", { name: `Open ${section} search` }).click();
+    await search.blur();
+    await expect(search).toHaveCount(0);
+
+    await page.getByRole("button", { name: `Open ${section} search` }).click();
+    await page.getByRole("button", { name: `Close ${section} search` }).click();
+    await expect(search).toHaveCount(0);
+
+    await page.getByRole("button", { name: `Open ${section} search` }).click();
+    await search.fill("test");
+    await search.blur();
+    await expect(search).toHaveValue("test");
+    await search.fill("   ");
+    await search.blur();
+    await expect(search).toHaveCount(0);
+  }
+});
+
+test("sidebar searches filter their sections and headings stay visible", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await expect(page.getByRole("searchbox", { name: "Search objects" })).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Search properties" })).toHaveCount(0);
+  for (let index = 0; index < 8; index += 1) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 220 + index * 10, y: 170 } });
+  }
+
+  const objectsHeading = page.locator(".objects-section .panel-heading");
+  const propertiesHeading = page.locator(".properties-section .panel-heading");
+  const objectTop = (await objectsHeading.boundingBox())!.y;
+  const propertyTop = (await propertiesHeading.boundingBox())!.y;
+  await page.locator(".object-groups").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.locator(".properties-content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  expect(await page.locator(".object-groups").evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await page.locator(".properties-content").evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect((await objectsHeading.boundingBox())!.y).toBe(objectTop);
+  expect((await propertiesHeading.boundingBox())!.y).toBe(propertyTop);
+
+  await page.getByRole("button", { name: "Open properties search" }).click();
+  const propertySearch = page.getByRole("searchbox", { name: "Search properties" });
+  await expect(propertySearch).toBeFocused();
+  await propertySearch.fill("font size");
+  await expect(page.getByRole("spinbutton", { name: "Font size" })).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Font size" }).fill("42");
+  await page.getByRole("spinbutton", { name: "Font size" }).blur();
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveCount(0);
+  await propertySearch.fill("position x");
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Position Y" })).toHaveCount(0);
+  await propertySearch.fill("not a property");
+  await expect(page.getByText("No matching properties")).toBeVisible();
+  await propertySearch.press("Escape");
+  await expect(propertySearch).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open properties search" })).toBeFocused();
+  await expect(page.getByRole("spinbutton", { name: "Font size" })).toHaveValue("42");
+  await expect(page.getByRole("textbox", { name: "Label text" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Open objects search" }).click();
+  const objectSearch = page.getByRole("searchbox", { name: "Search objects" });
+  await objectSearch.fill("no such object");
+  await expect(page.getByText("No matching objects")).toBeVisible();
+  await page.getByRole("button", { name: "Close objects search" }).click();
+  await expect(objectSearch).toHaveCount(0);
+  await expect(page.locator(".object-row")).toHaveCount(8);
 });
 
 test("manages layers and renders and selects objects in layer order", async ({ page }) => {
@@ -1230,9 +1302,9 @@ test("locks object dragging and restores movement when unlocked", async ({ page 
   await canvasHost.click({ position: { x: 240, y: 180 } });
   await page.getByRole("button", { name: "Select", exact: true }).click();
 
-  const lock = page.getByRole("checkbox", { name: "Lock position" });
+  const lock = page.locator(".object-lock-button");
   const positionX = page.getByRole("spinbutton", { name: "Position X" });
-  await lock.check();
+  await lock.click();
   const bounds = await canvasHost.boundingBox();
   expect(bounds).not.toBeNull();
   await page.mouse.move(bounds!.x + 245, bounds!.y + 185);
@@ -1240,13 +1312,13 @@ test("locks object dragging and restores movement when unlocked", async ({ page 
   await page.mouse.move(bounds!.x + 285, bounds!.y + 205);
   await page.mouse.up();
   await expect(positionX).toHaveValue("240");
-  await expect(lock).toBeChecked();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
 
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(lock).not.toBeChecked();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Redo" }).click();
-  await expect(lock).toBeChecked();
-  await lock.uncheck();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await lock.click();
   await page.mouse.move(bounds!.x + 245, bounds!.y + 185);
   await page.mouse.down();
   await page.mouse.move(bounds!.x + 285, bounds!.y + 205);
@@ -1359,11 +1431,11 @@ for (const shape of [
       await canvas.dblclick({ position: { x: 270, y: 220 } });
       expect(await coordinates()).toEqual(original);
     }
-    const lock = page.getByRole("checkbox", { name: "Lock position" });
-    await lock.check();
+    const lock = page.locator(".object-lock-button");
+    await lock.click();
     await canvas.dblclick({ position: shape.click });
     expect(await coordinates()).toEqual(original);
-    await lock.uncheck();
+    await lock.click();
     await canvas.dblclick({ position: shape.click });
     const inserted = await coordinates();
     expect(inserted).toHaveLength(original.length + 2);
@@ -1404,11 +1476,11 @@ for (const shape of [
       return konva.stages[0].find("Line").find((line) => line.stroke() === stroke)!.points();
     }, shape.stroke);
     const original = await coordinates();
-    const lock = page.getByRole("checkbox", { name: "Lock position" });
-    await lock.check();
+    const lock = page.locator(".object-lock-button");
+    await lock.click();
     await canvas.dblclick({ position: shape.points[1] });
     expect(await coordinates()).toEqual(original);
-    await lock.uncheck();
+    await lock.click();
     await canvas.dblclick({ position: shape.points[1] });
     const reduced = await coordinates();
     expect(reduced).toEqual([...original.slice(0, 2), ...original.slice(4)]);
@@ -1483,10 +1555,10 @@ for (const shape of [
       await canvasHost.dblclick({ position: { x: 340, y: 160 } });
     }
     await page.getByRole("button", { name: "Select", exact: true }).click();
-    const lock = page.getByRole("checkbox", { name: "Lock position" });
+    const lock = page.locator(".object-lock-button");
     const positionX = page.getByRole("spinbutton", { name: `${shape.position} position X` });
     const positionY = page.getByRole("spinbutton", { name: `${shape.position} position Y` });
-    await lock.check();
+    await lock.click();
     const bounds = await canvasHost.boundingBox();
     expect(bounds).not.toBeNull();
     for (const point of [shape.body, { x: 202, y: 162 }]) {
@@ -1498,10 +1570,10 @@ for (const shape of [
       await expect(positionY).toHaveValue("160");
     }
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(lock).not.toBeChecked();
+    await expect(lock).toHaveAttribute("aria-pressed", "false");
     await page.getByRole("button", { name: "Redo" }).click();
-    await expect(lock).toBeChecked();
-    await lock.uncheck();
+    await expect(lock).toHaveAttribute("aria-pressed", "true");
+    await lock.click();
     await page.mouse.move(bounds!.x + shape.body.x, bounds!.y + shape.body.y);
     await page.mouse.down();
     await page.mouse.move(bounds!.x + shape.body.x + 40, bounds!.y + shape.body.y + 20);
@@ -1715,6 +1787,41 @@ test("changes label font with undo and redo", async ({ page }) => {
   await expect(font).toHaveValue("DM Sans");
   await page.getByRole("button", { name: "Redo" }).click();
   await expect(font).toHaveValue("DM Mono");
+});
+
+test("renders and operates filled sliders without handles", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 220, y: 170 } });
+  const slider = page.getByRole("slider", { name: "Rotation", exact: true });
+  await expect(slider).toHaveValue("0");
+  const image = Array.from(await slider.screenshot());
+  const pixels = await page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    return [0.25, 0.75].map((fraction) => Array.from(context.getImageData(Math.floor(bitmap.width * fraction), Math.floor(bitmap.height / 2), 1, 1).data).slice(0, 3));
+  }, image);
+  expect(pixels).toEqual([[195, 226, 118], [60, 73, 65]]);
+
+  const bounds = await slider.boundingBox();
+  expect(bounds).not.toBeNull();
+  await slider.click({ position: { x: bounds!.width * 0.75, y: bounds!.height / 2 } });
+  expect(Number(await slider.inputValue())).toBeGreaterThanOrEqual(80);
+  expect(Number(await slider.inputValue())).toBeLessThanOrEqual(100);
+  await slider.press("Home");
+  await expect(slider).toHaveValue("-180");
+  await expect(slider).toHaveCSS("--slider-fill", "0%");
+  await slider.press("End");
+  await expect(slider).toHaveValue("180");
+  await expect(slider).toHaveCSS("--slider-fill", "100%");
+  await page.getByRole("spinbutton", { name: "Rotation value" }).fill("0");
+  await page.getByRole("spinbutton", { name: "Rotation value" }).blur();
+  await expect(slider).toHaveValue("0");
+  await expect(slider).toHaveCSS("--slider-fill", "50%");
 });
 
 test("drags numeric properties as one undoable edit", async ({ page }) => {
@@ -1955,7 +2062,7 @@ test("outliner lists objects and selects them", async ({ page }) => {
   await secondObjectLock.click();
   await expect(page.getByRole("button", { name: "Unlock Old Harbor" })).toHaveAttribute("aria-pressed", "true");
   await expect(secondObject).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("checkbox", { name: "Lock position" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Lock position" })).toHaveCount(0);
 });
 
 test("toggles object visibility from the outliner", async ({ page }) => {
@@ -2225,7 +2332,7 @@ test("replaces an image in place and supports undo and redo", async ({ page }) =
   await page.getByRole("button", { name: "Redo" }).click();
   await expect.poll(async () => isBlue(await centerPixel())).toBe(true);
 
-  await page.getByRole("checkbox", { name: "Lock position" }).check();
+  await page.locator(".object-lock-button").click();
   await page.mouse.move(bounds!.x + 340, bounds!.y + 230);
   await page.mouse.down();
   await page.mouse.move(bounds!.x + 380, bounds!.y + 250);

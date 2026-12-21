@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Children, cloneElement, isValidElement, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
@@ -47,6 +47,42 @@ function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
   return <Route size={14} />;
 }
 
+function filterProperties(children: ReactNode, query: string): ReactNode[] {
+  return Children.toArray(children).flatMap((child) => {
+    if (!isValidElement<{ children?: ReactNode; label?: ReactNode; "aria-label"?: string; className?: string }>(child)) return [];
+    const { label, children: nested, className } = child.props;
+    const text = child.type === "button" ? Children.toArray(nested).filter((part) => typeof part === "string").join(" ") : "";
+    const name = [typeof label === "string" ? label : "", child.props["aria-label"] ?? "", text].join(" ").trim().toLocaleLowerCase();
+    if (name) return name.includes(query) ? [child] : [];
+    if (className === "background-drop") return "background image".includes(query) ? [child] : [];
+    if (className === "property-field") {
+      const fieldNames = Children.toArray(nested).flatMap((part) => {
+        if (!isValidElement<{ children?: ReactNode; "aria-label"?: string }>(part)) return [];
+        return [typeof part.props.children === "string" ? part.props.children : "", part.props["aria-label"] ?? ""];
+      }).join(" ").toLocaleLowerCase();
+      return fieldNames.includes(query) ? [child] : [];
+    }
+    const matches = filterProperties(nested, query);
+    return matches.length ? [cloneElement(child, undefined, matches)] : [];
+  });
+}
+
+function PropertyResults({ children, query }: { children: ReactNode; query: string }) {
+  const normalized = query.trim().toLocaleLowerCase();
+  if (!normalized) return children;
+  const matches = filterProperties(children, normalized);
+  return matches.length ? matches : <p className="empty-object-list">No matching properties</p>;
+}
+
+function PanelSearch({ label, query, onChange }: { label: string; query: string; onChange: (value: string) => void }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  return <div className="panel-search">
+    {isOpen && <div className="panel-search-input"><input autoFocus type="search" aria-label={`Search ${label}`} placeholder="Search" value={query} onChange={(event) => onChange(event.currentTarget.value)} onBlur={(event) => { if (!event.currentTarget.value.trim() && event.relatedTarget !== toggleRef.current) { onChange(""); setIsOpen(false); } }} onKeyDown={(event) => { if (event.key === "Escape") { onChange(""); setIsOpen(false); toggleRef.current?.focus(); } }} /></div>}
+    <button ref={toggleRef} className="small-icon-button" type="button" title={`${isOpen ? "Close" : "Open"} ${label} search`} aria-label={`${isOpen ? "Close" : "Open"} ${label} search`} aria-expanded={isOpen} onClick={() => { if (isOpen) onChange(""); setIsOpen(!isOpen); }}>{isOpen ? <X size={14} /> : <Search size={14} />}</button>
+  </div>;
+}
+
 export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
   const [isMobileView, setIsMobileView] = useState(() => window.matchMedia(mobileViewQuery).matches);
@@ -57,6 +93,7 @@ export default function App() {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [culledObjectIds, setCulledObjectIds] = useState<Set<string>>(() => new Set());
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
+  const [propertySearchQuery, setPropertySearchQuery] = useState("");
   const draggedObject = useRef<{ id: string; layerId: string } | null>(null);
   const [objectDropTarget, setObjectDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
@@ -1067,11 +1104,7 @@ export default function App() {
           <section className="panel-section objects-section" aria-labelledby="objects-heading">
             <div className="panel-heading">
               <div className="panel-title"><Shapes size={15} /><h2 id="objects-heading">Objects</h2><span className="count-badge">{document.objects.length}</span></div>
-            </div>
-            <div className="object-search">
-              <Search size={13} aria-hidden="true" />
-              <input type="search" aria-label="Search objects" placeholder="Search objects" value={objectSearchQuery} onChange={(event) => setObjectSearchQuery(event.currentTarget.value)} />
-              {objectSearchQuery && <button className="small-icon-button object-search-clear" type="button" aria-label="Clear object search" title="Clear search" onClick={() => setObjectSearchQuery("")}><X size={12} /></button>}
+              <PanelSearch label="objects" query={objectSearchQuery} onChange={setObjectSearchQuery} />
             </div>
             {document.objects.length === 0 ? (
               <p className="empty-object-list">No objects</p>
@@ -1168,10 +1201,9 @@ export default function App() {
             )}
           </section>
           <section className="panel-section properties-section">
-            <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div></div>
-            {selectedObject && (
-              <CheckboxInput label="Lock position" checked={selectedObject.locked ?? false} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { locked: event.currentTarget.checked } })} />
-            )}
+            <div className="panel-heading"><div className="panel-title"><Settings2 size={15} /><h2>Properties</h2></div><PanelSearch label="properties" query={propertySearchQuery} onChange={setPropertySearchQuery} /></div>
+            <div className="properties-content">
+            <PropertyResults query={selectedObject ? propertySearchQuery : ""}>
             {selectedObject && (
               <DropdownInput label="Layer" className="z-order-property" aria-label="Object layer" value={selectedObject.layerId} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { layerId: event.currentTarget.value } })}>{[...document.layers].reverse().map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</DropdownInput>
             )}
@@ -1322,6 +1354,8 @@ export default function App() {
                 <span>Select an object to inspect its properties.</span>
               </div>
             ) : null}
+            </PropertyResults>
+            </div>
           </section>
           <input
             className="project-font-input"
