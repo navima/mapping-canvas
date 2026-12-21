@@ -2,6 +2,37 @@ import { Path } from "konva/lib/shapes/Path";
 import { Line } from "konva/lib/shapes/Line";
 import type { Point } from "../editor/model/document";
 
+export type CullingBounds = { minX: number; minY: number; maxX: number; maxY: number; screenPadding: number };
+
+export function getGeometryCullingBounds(points: Point[], smoothness: number, position: Point, rotation: number, closed: boolean): Omit<CullingBounds, "screenPadding"> {
+  const coordinates = points.flatMap((point) => [point.x, point.y]);
+  const line = smoothness > 0 && points.length > 2 ? new Line({ points: coordinates, tension: smoothness, closed }) : null;
+  const controlPoints = line?.getTensionPoints() ?? [];
+  const angle = rotation * Math.PI / 180;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const list of [coordinates, controlPoints]) {
+    for (let index = 0; index < list.length; index += 2) {
+      const x = position.x + list[index] * cosine - list[index + 1] * sine;
+      const y = position.y + list[index] * sine + list[index + 1] * cosine;
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.maxY = Math.max(bounds.maxY, y);
+    }
+  }
+  return bounds;
+}
+
+export function isOutsideViewport(bounds: CullingBounds, camera: { x: number; y: number; scale: number }, viewport: { width: number; height: number }): boolean {
+  if (viewport.width <= 0 || viewport.height <= 0) return false;
+  return camera.x + bounds.maxX * camera.scale + bounds.screenPadding < 0
+    || camera.x + bounds.minX * camera.scale - bounds.screenPadding > viewport.width
+    || camera.y + bounds.maxY * camera.scale + bounds.screenPadding < 0
+    || camera.y + bounds.minY * camera.scale - bounds.screenPadding > viewport.height;
+}
+
 function getAreaOutline(points: Point[], smoothness: number): Point[] {
   if (points.length === 0) return [];
   const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), closed: true, tension: smoothness });

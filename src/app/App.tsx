@@ -1,7 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Root } from "mdast";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, Ghost, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
@@ -1268,7 +1268,7 @@ export default function App() {
                             className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
                             type="button"
                             aria-label={`${name}, ${object.type}, ${layer.name}`}
-                            aria-description={culledObjectIds.has(object.id) ? "Culled at current zoom" : undefined}
+                            aria-description={culledObjectIds.has(object.id) ? "Culled at current view" : undefined}
                             aria-pressed={selectedObjectId === object.id}
                             draggable
                             title="Drag to reorder within this layer"
@@ -1292,7 +1292,7 @@ export default function App() {
                             <GripVertical className="object-drag-handle" size={14} aria-hidden="true" />
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
-                            {culledObjectIds.has(object.id) && <span className="object-culling-indicator" title="Culled at current zoom" aria-hidden="true"><ZoomOut size={13} /></span>}
+                            {culledObjectIds.has(object.id) && <span className="object-culling-indicator" title="Culled at current view" aria-hidden="true"><Ghost size={13} /></span>}
                           </button>
                           <button
                             className="small-icon-button object-visibility-button"

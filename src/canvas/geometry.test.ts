@@ -1,7 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { clipSelectionOutline, getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getSelectionOutline, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { clipSelectionOutline, getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getSelectionOutline, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, nearestGeometrySegment } from "./geometry";
+
+describe("viewport culling", () => {
+  it("bounds rotated geometry and the control points of smooth curves", () => {
+    const points = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }];
+    const straight = getGeometryCullingBounds(points, 0, { x: 100, y: 50 }, 90, false);
+    expect(straight.minX).toBeCloseTo(90);
+    expect(straight.maxX).toBeCloseTo(100);
+    expect(straight.minY).toBeCloseTo(50);
+    expect(straight.maxY).toBeCloseTo(70);
+    const curved = getGeometryCullingBounds([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }], 1, { x: 0, y: 0 }, 0, false);
+    expect(curved.maxX).toBeGreaterThan(10);
+  });
+
+  it("tests bounds against the camera and preserves touching and padded objects", () => {
+    const bounds = { minX: 10, minY: 10, maxX: 20, maxY: 20, screenPadding: 5 };
+    const viewport = { width: 100, height: 100 };
+    expect(isOutsideViewport(bounds, { x: -26, y: 0, scale: 1 }, viewport)).toBe(true);
+    expect(isOutsideViewport(bounds, { x: -25, y: 0, scale: 1 }, viewport)).toBe(false);
+    expect(isOutsideViewport(bounds, { x: 0, y: 0, scale: 10 }, viewport)).toBe(false);
+    expect(isOutsideViewport(bounds, { x: 0, y: 0, scale: 10 }, { width: 0, height: 0 })).toBe(false);
+  });
+});
 
 describe("selection outline clipping", () => {
   it("clips all visible fragments and preserves their dash offsets", () => {

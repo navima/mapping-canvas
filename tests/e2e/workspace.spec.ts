@@ -2782,6 +2782,61 @@ test("clips oversized image selection outlines to the canvas while zooming", asy
   await expect.poll(outlines).toBe(true);
 });
 
+test("culls off-screen objects and restores them on focus", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 180 }, { x: 250, y: 180 }, { x: 250, y: 230 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 230 } });
+  await page.getByRole("button", { name: "Draw road" }).click();
+  await canvas.click({ position: { x: 200, y: 260 } });
+  await canvas.dblclick({ position: { x: 280, y: 260 } });
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = image.height = 20;
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "viewport.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 260 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 300, y: 200 } });
+  const labelRow = page.getByRole("button", { name: "New label, label, Labels" });
+  const indicators = page.locator(".object-culling-indicator");
+  await expect(indicators).toHaveCount(0);
+  await page.getByRole("button", { name: "Pan", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  async function panAcross(direction: "left" | "right") {
+    for (let index = 0; index < 5; index += 1) {
+      await page.mouse.move(bounds!.x + (direction === "right" ? 80 : bounds!.width - 80), bounds!.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(bounds!.x + (direction === "right" ? bounds!.width - 80 : 80), bounds!.y + 100);
+      await page.mouse.up();
+    }
+  }
+  await panAcross("right");
+  await expect(indicators).toHaveCount(4);
+  await expect(labelRow).toHaveAttribute("aria-description", "Culled at current view");
+  await expect(labelRow.locator(".lucide-ghost")).toHaveCount(1);
+  await panAcross("left");
+  await expect(indicators).toHaveCount(0);
+  await panAcross("right");
+  await expect(indicators).toHaveCount(4);
+  const pathRow = page.getByRole("button", { name: "Path 1, path, Labels" });
+  await expect(pathRow).toHaveAttribute("aria-description", "Culled at current view");
+  await pathRow.dblclick();
+  await expect(pathRow).not.toHaveAttribute("aria-description");
+  await labelRow.dblclick();
+  await expect(labelRow).not.toHaveAttribute("aria-description");
+  await expect(labelRow.locator(".lucide-ghost")).toHaveCount(0);
+});
+
 test("culls small areas, images and labels while keeping focus and editing usable", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -2826,7 +2881,7 @@ test("culls small areas, images and labels while keeping focus and editing usabl
   await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
   await expect.poll(visibility).toEqual({ label: false, area: false, image: false });
   await expect(culledIndicators).toHaveCount(3);
-  await expect(labelRow).toHaveAttribute("aria-description", "Culled at current zoom");
+  await expect(labelRow).toHaveAttribute("aria-description", "Culled at current view");
   await page.evaluate(() => { document.documentElement.style.fontSize = "16px"; });
   await expect.poll(visibility).toEqual({ label: true, area: true, image: true });
   await expect(culledIndicators).toHaveCount(0);

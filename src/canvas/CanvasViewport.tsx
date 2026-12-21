@@ -10,7 +10,7 @@ import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCam
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import SelectionOutline from "./SelectionOutline";
 import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
-import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, nearestGeometrySegment, type CullingBounds } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -405,7 +405,47 @@ export default function CanvasViewport({
           .sort((left, right) => left.zOrder - right.zOrder)
       : [],
   ), [document.layers, document.objects]);
-  const culledObjectIds = useMemo(() => new Set(renderObjects.filter((object) => {
+  const objectBounds = useMemo(() => new Map(renderObjects.map((object): [string, CullingBounds] => {
+    let bounds = { minX: object.position.x, minY: object.position.y, maxX: object.position.x, maxY: object.position.y };
+    let screenPadding = 12;
+    if (object.type === "image") {
+      const angle = object.rotation * Math.PI / 180;
+      const halfWidth = (object.width * Math.abs(Math.cos(angle)) + object.height * Math.abs(Math.sin(angle))) / 2;
+      const halfHeight = (object.width * Math.abs(Math.sin(angle)) + object.height * Math.abs(Math.cos(angle))) / 2;
+      const center = { x: object.position.x + object.width / 2, y: object.position.y + object.height / 2 };
+      bounds = { minX: center.x - halfWidth, minY: center.y - halfHeight, maxX: center.x + halfWidth, maxY: center.y + halfHeight };
+    } else if (object.type === "path" || object.type === "area") {
+      bounds = getGeometryCullingBounds(object.points, object.smoothness, object.position, object.rotation, object.type === "area");
+      if (object.type === "path") screenPadding += object.strokeWidth / 2;
+      if (object.label) {
+        const style = object.type === "path" ? resolvePathLabelStyle(document, object) : resolveAreaLabelStyle(document, object);
+        const collider = getLabelCollider(object.label, style.fontSize, style.fontFamily, style.letterSpacing);
+        screenPadding += 2 * (collider.width + collider.height + style.glowBlur + style.glowSize);
+        if (object.type === "area") {
+          const labelCenter = getAreaGeometry(object.points, object.smoothness).center;
+          const angle = object.rotation * Math.PI / 180;
+          const x = object.position.x + labelCenter.x * Math.cos(angle) - labelCenter.y * Math.sin(angle);
+          const y = object.position.y + labelCenter.x * Math.sin(angle) + labelCenter.y * Math.cos(angle);
+          bounds.minX = Math.min(bounds.minX, x);
+          bounds.minY = Math.min(bounds.minY, y);
+          bounds.maxX = Math.max(bounds.maxX, x);
+          bounds.maxY = Math.max(bounds.maxY, y);
+        }
+      }
+    } else if (object.type === "label") {
+      const style = resolveLabelStyle(document, object);
+      const collider = getLabelCollider(object.text, style.fontSize, style.fontFamily, style.letterSpacing);
+      screenPadding += 2 * (collider.width + collider.height + style.glowBlur + style.glowSize);
+    }
+    if (object.type === "label" && object.leaderEnd) {
+      bounds.minX = Math.min(bounds.minX, object.leaderEnd.x);
+      bounds.minY = Math.min(bounds.minY, object.leaderEnd.y);
+      bounds.maxX = Math.max(bounds.maxX, object.leaderEnd.x);
+      bounds.maxY = Math.max(bounds.maxY, object.leaderEnd.y);
+    }
+    return [object.id, { ...bounds, screenPadding }];
+  })), [document, renderObjects]);
+  const zoomCulledObjectIds = useMemo(() => new Set(renderObjects.filter((object) => {
     if (object.type === "image") return getImageScreenSize(object.width, object.height, draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation, camera.scale) < cullingThresholdPixels;
     if (object.type === "label") return (object.cullingSize ?? object.fontSize) * camera.scale < cullingThresholdPixels;
     if (object.type === "area") {
@@ -414,7 +454,14 @@ export default function CanvasViewport({
       return getAreaScreenSize(points, smoothness, object.rotation, camera.scale) < cullingThresholdPixels;
     }
     return false;
-  }).map((object) => object.id)), [renderObjects, draftRotation, draftSmoothness, vertexPreview, camera.scale, cullingThresholdPixels]);
+  }).map((object) => object.id)), [renderObjects, vertexPreview, draftRotation, draftSmoothness, camera.scale, cullingThresholdPixels]);
+  const culledObjectIds = useMemo(() => new Set(renderObjects.filter((object) => {
+    if (zoomCulledObjectIds.has(object.id)) return true;
+    const editing = dragPreview?.objectId === object.id || vertexPreview?.objectId === object.id || leaderPreview?.objectId === object.id
+      || draftText?.objectId === object.id || draftRotation?.objectId === object.id || draftSmoothness?.objectId === object.id;
+    const bounds = objectBounds.get(object.id);
+    return !editing && bounds !== undefined && isOutsideViewport(bounds, camera, size);
+  }).map((object) => object.id)), [renderObjects, zoomCulledObjectIds, objectBounds, dragPreview, vertexPreview, leaderPreview, draftText, draftRotation, draftSmoothness, camera, size]);
   useEffect(() => {
     const previous = reportedCulledObjectsRef.current;
     if (previous && previous.size === culledObjectIds.size && [...culledObjectIds].every((id) => previous.has(id))) return;
@@ -964,6 +1011,11 @@ export default function CanvasViewport({
                 }).flat();
                 const selected = selectedObjectId === object.id;
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
+                if (culledObjectIds.has(object.id)) {
+                  return <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation} visible={false}>
+                    <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed={object.type === "area"} />
+                  </Group>;
+                }
                 const areaLabel = object.type === "area" ? (draftText?.objectId === object.id ? draftText.text : object.label) : undefined;
                 const pathLabel = object.type === "path" ? object.label : undefined;
                 const pathPoints = object.type === "path" ? Array.from({ length: points.length / 2 }, (_, index) => ({ x: points[index * 2], y: points[index * 2 + 1] })) : [];
