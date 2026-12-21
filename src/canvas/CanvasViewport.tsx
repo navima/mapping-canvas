@@ -145,7 +145,7 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height, font
   );
 }
 
-type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "mask";
+type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "freehand" | "mask";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
@@ -287,6 +287,7 @@ export default function CanvasViewport({
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
+  const [freehandStroke, setFreehandStroke] = useState<Point[] | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [pointerPosition, setPointerPosition] = useState<Point | null>(null);
   const [maskPreview, setMaskPreview] = useState<{ image: ImageObject; points: Point[]; brush: MaskBrush } | null>(null);
@@ -649,6 +650,7 @@ export default function CanvasViewport({
           };
           interactionRef.current = null;
           maskStrokeRef.current = null;
+          setFreehandStroke((current) => interactionTool === "freehand" ? null : current);
           setMaskPreview(null);
           setDragPreview(null);
           setIsPanning(false);
@@ -711,6 +713,7 @@ export default function CanvasViewport({
         active: true,
       });
     }
+    if (interactionTool === "freehand") setFreehandStroke([projectPosition]);
     if (interactionTool === "select" && !(selectedObjectIds.length > 1 && hitObject && selectedObjectIds.includes(hitObject.id))) onSelect(hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -756,6 +759,11 @@ export default function CanvasViewport({
     interaction.lastPosition = position;
     if (interaction.measurementMode && interaction.origin) {
       setMeasurement((current) => current ? { ...current, cursor: toProjectPosition(position) } : current);
+      return;
+    }
+    if (interaction.tool === "freehand") {
+      const point = toProjectPosition(position);
+      setFreehandStroke((current) => current ? [...current, point] : current);
       return;
     }
     if (interaction.tool === "road" || interaction.tool === "river" || interaction.tool === "region") {
@@ -829,6 +837,16 @@ export default function CanvasViewport({
     const position = getCanvasPosition(event);
     logPointerHitDetection("pointerup:commit", interaction.tool, toProjectPosition(position), interaction.objectId, (event.target as HTMLElement).tagName);
     interactionRef.current = null;
+
+    if (interaction.tool === "freehand") {
+      const point = toProjectPosition(position);
+      setFreehandStroke((current) => {
+        if (!current || Math.hypot(position.x - interaction.start.x, position.y - interaction.start.y) < 3 && current.length < 2) return null;
+        return [...current, point];
+      });
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
 
     if (interaction.tool === "select" && interaction.objectId && interaction.leaderEndpoint && interaction.moved) {
       onUpdateLabelLeaderEnd(interaction.objectId, toProjectPosition(position));
@@ -924,6 +942,7 @@ export default function CanvasViewport({
     const interaction = interactionRef.current;
     interactionRef.current = null;
     if (interaction?.measurementMode) setMeasurement(null);
+    if (interaction?.tool === "freehand") setFreehandStroke(null);
     if (interaction?.tool === "pan" && interaction.cameraOrigin) onCameraChange(interaction.cameraOrigin);
     setDragPreview(null);
     setLeaderPreview(null);
@@ -1268,6 +1287,12 @@ export default function CanvasViewport({
                   {draftGeometry.points.map((point, index) => (
                     <Circle key={`draft-${index}`} x={point.x} y={point.y} radius={4 / camera.scale} fill="#ffffff" stroke="#18211d" strokeWidth={2 / camera.scale} />
                   ))}
+                </Group>
+              )}
+              {freehandStroke && freehandStroke.length > 1 && (
+                <Group listening={false}>
+                  <Line points={freehandStroke.flatMap((point) => [point.x, point.y])} stroke="#18211d" strokeWidth={6 / camera.scale} lineCap="round" lineJoin="round" />
+                  <Line id="freehand-stroke" points={freehandStroke.flatMap((point) => [point.x, point.y])} stroke="#ffffff" strokeWidth={3 / camera.scale} lineCap="round" lineJoin="round" />
                 </Group>
               )}
               {measurement && (

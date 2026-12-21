@@ -18,7 +18,7 @@ import { readProjectArchive, writeProjectArchive } from "../project-file/archive
 import { readLocalProject, saveLocalProject } from "../project-file/localProject";
 import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
-type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "mask";
+type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "freehand" | "mask";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 const maxRemoteProjectSize = 100 * 1024 * 1024;
 const cameraStorageKey = "mapping-canvas-camera";
@@ -1175,6 +1175,9 @@ export default function App() {
             </button>
             <button className={`tool-button ${activeTool === "measure" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("measure")} title="Measure" aria-label="Measure" aria-pressed={activeTool === "measure"}>
               <Ruler size={18} />
+            </button>
+            <button className={`tool-button ${activeTool === "freehand" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("freehand")} title="Draw freehand" aria-label="Draw freehand" aria-pressed={activeTool === "freehand"}>
+              <Pencil size={18} />
             </button>
           </div>
           <span className="rail-rule" />

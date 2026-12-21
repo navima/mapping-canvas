@@ -3748,6 +3748,53 @@ test("formats area labels and preserves styles in saved projects", async ({ page
   await expect(page.getByRole("combobox", { name: "Region label background" }).locator("option:checked")).toHaveText("Region tile.png");
 });
 
+test("draws a transient freehand stroke without changing the project", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  const strokePoints = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ findOne: (selector: string) => { points: () => number[] } | undefined }> } }).Konva;
+    return konva.stages[0]?.findOne("#freehand-stroke")?.points() ?? null;
+  });
+
+  await page.getByRole("button", { name: "Draw freehand" }).click();
+  await page.mouse.move(bounds!.x + 150, bounds!.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 200, bounds!.y + 230);
+  await page.mouse.move(bounds!.x + 250, bounds!.y + 200);
+  await expect.poll(strokePoints).toHaveLength(6);
+  await page.mouse.up();
+  await expect.poll(strokePoints).toHaveLength(8);
+  const firstStroke = await strokePoints();
+  await page.mouse.move(bounds!.x + 300, bounds!.y + 250);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 350, bounds!.y + 270);
+  await page.mouse.up();
+  await expect.poll(strokePoints).toHaveLength(6);
+  expect(await strokePoints()).not.toEqual(firstStroke);
+  const replacementStroke = await strokePoints();
+  await page.mouse.wheel(0, -250);
+  await expect.poll(async () => (await canvasCamera(page)).scale).toBeGreaterThan(1);
+  expect(await strokePoints()).toEqual(replacementStroke);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await expect.poll(strokePoints).toHaveLength(6);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  expect((await localProject(page))?.document.objects.length ?? 0).toBe(0);
+
+  await page.getByRole("button", { name: "Draw freehand" }).click();
+  await canvas.click({ position: { x: 300, y: 200 } });
+  await expect.poll(strokePoints).toBeNull();
+  await page.mouse.move(bounds!.x + 150, bounds!.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 200, bounds!.y + 230);
+  await page.mouse.up();
+  await expect.poll(strokePoints).not.toBeNull();
+  await page.reload();
+  await expect(canvas).toBeVisible();
+  await expect.poll(strokePoints).toBeNull();
+});
+
 test("edits project scale and measures from tool clicks and middle-button drags", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
