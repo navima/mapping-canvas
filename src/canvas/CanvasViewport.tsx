@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
@@ -304,6 +304,8 @@ export default function CanvasViewport({
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
   const cameraRef = useRef(camera);
+  const focusAnimationRef = useRef<number | null>(null);
+  const focusAnimationCamerasRef = useRef(new Set<CameraTransform>());
   const cullingThresholdRef = useRef(cullingThresholdPixels);
   const documentRef = useRef(document);
   const reportedCulledObjectsRef = useRef<Set<string> | null>(null);
@@ -311,6 +313,15 @@ export default function CanvasViewport({
   cameraRef.current = camera;
   cullingThresholdRef.current = cullingThresholdPixels;
   documentRef.current = document;
+
+  const cancelFocusAnimation = useCallback(() => {
+    if (focusAnimationRef.current !== null) cancelAnimationFrame(focusAnimationRef.current);
+    focusAnimationRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (focusAnimationRef.current !== null && !focusAnimationCamerasRef.current.has(camera)) cancelFocusAnimation();
+  }, [camera, cancelFocusAnimation]);
 
   useEffect(() => {
     const probe = cullingThresholdProbeRef.current;
@@ -346,9 +357,30 @@ export default function CanvasViewport({
     const labelScale = object?.type === "label" ? cullingThresholdRef.current / (object.cullingSize ?? object.fontSize) : 0;
     const scale = labelNode ? Math.min(maximumCameraScale, Math.max(cameraRef.current.scale, labelScale)) : !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
     const focusedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, bounds, size);
-    cameraRef.current = focusedCamera;
-    onCameraChange(focusedCamera);
-  }, [focusRequest, onCameraChange, size]);
+    const startCamera = cameraRef.current;
+    const viewportCenter = { x: size.width / 2, y: size.height / 2 };
+    const startCenter = screenToProject(viewportCenter, startCamera);
+    const targetCenter = screenToProject(viewportCenter, focusedCamera);
+    focusAnimationCamerasRef.current = new Set([startCamera]);
+    let startTime: number | null = null;
+    const animate = (time: number) => {
+      startTime ??= time;
+      const progress = Math.min((time - startTime) / 250, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      const currentScale = startCamera.scale * (focusedCamera.scale / startCamera.scale) ** eased;
+      const currentCamera = progress === 1 ? focusedCamera : {
+        scale: currentScale,
+        x: viewportCenter.x - (startCenter.x + (targetCenter.x - startCenter.x) * eased) * currentScale,
+        y: viewportCenter.y - (startCenter.y + (targetCenter.y - startCenter.y) * eased) * currentScale,
+      };
+      cameraRef.current = currentCamera;
+      focusAnimationCamerasRef.current.add(currentCamera);
+      onCameraChange(currentCamera);
+      focusAnimationRef.current = progress < 1 ? requestAnimationFrame(animate) : null;
+    };
+    focusAnimationRef.current = requestAnimationFrame(animate);
+    return cancelFocusAnimation;
+  }, [cancelFocusAnimation, focusRequest, onCameraChange, size]);
 
   useEffect(() => {
     if (fitRequest === undefined || fittedRequestRef.current === fitRequest || size.width <= 0 || size.height <= 0) return;
@@ -372,9 +404,10 @@ export default function CanvasViewport({
     const bottom = Math.max(...bounds.map((bound) => bound.y + bound.height));
     const scale = Math.max(minimumCameraScale, Math.min(1, (size.width - 40) / Math.max(1, right - left), (size.height - 40) / Math.max(1, bottom - top)));
     const fittedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, { x: left, y: top, width: right - left, height: bottom - top }, size);
+    cancelFocusAnimation();
     cameraRef.current = fittedCamera;
     onCameraChange(fittedCamera);
-  }, [document, fitRequest, onCameraChange, size]);
+  }, [cancelFocusAnimation, document, fitRequest, onCameraChange, size]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -382,6 +415,7 @@ export default function CanvasViewport({
 
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
+      cancelFocusAnimation();
       const bounds = container.getBoundingClientRect();
       const pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
       const currentCamera = cameraRef.current;
@@ -398,7 +432,7 @@ export default function CanvasViewport({
 
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => container.removeEventListener("wheel", handleWheel);
-  }, [onCameraChange]);
+  }, [cancelFocusAnimation, onCameraChange]);
 
   const renderObjects = useMemo(() => document.layers.flatMap((layer) =>
     layer.visible
@@ -591,6 +625,7 @@ export default function CanvasViewport({
     const rightButtonPan = event.pointerType === "mouse" && event.button === 2;
     const middleButtonMeasure = event.pointerType === "mouse" && event.button === 1;
     if (event.pointerType === "mouse" && event.button !== 0 && !rightButtonPan && !middleButtonMeasure) return;
+    cancelFocusAnimation();
     if (middleButtonMeasure) event.preventDefault();
     const interactionTool = rightButtonPan ? "pan" : middleButtonMeasure ? "measure" : activeTool;
     const screenPosition = getCanvasPosition(event);
@@ -609,8 +644,8 @@ export default function CanvasViewport({
           pinchRef.current = {
             pointerIds,
             startDistance: getTouchDistance(first, second),
-            startScale: camera.scale,
-            projectAnchor: screenToProject(midpoint, camera),
+            startScale: cameraRef.current.scale,
+            projectAnchor: screenToProject(midpoint, cameraRef.current),
           };
           interactionRef.current = null;
           maskStrokeRef.current = null;
@@ -661,7 +696,7 @@ export default function CanvasViewport({
       origin: hitLeaderHandle?.leaderEnd ?? (interactionTool === "select"
         ? hitObject && !hitObject.locked ? hitObject.position : null
         : measurementMode ? measurementStart : projectPosition),
-      cameraOrigin: camera,
+      cameraOrigin: cameraRef.current,
       moved: false,
       measurementMode,
       measurementPointCount: existingPoints.length,

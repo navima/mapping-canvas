@@ -823,6 +823,90 @@ test("double-clicking an object in the list focuses it in the canvas", async ({ 
   }).toBeLessThan(1);
 });
 
+test("focus animates, yields to wheel zoom, and can restart", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 660, y: 420 } });
+  const objectRow = page.getByRole("button", { name: "New label, label, Labels" });
+  await expect(objectRow).toBeVisible();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const initialCamera = await canvasCamera(page);
+  await objectRow.dispatchEvent("dblclick");
+  await page.clock.runFor(100);
+  const movingCamera = await canvasCamera(page);
+  expect(movingCamera).not.toEqual(initialCamera);
+  const movingFocus = await canvasFocus(page);
+  expect(Math.hypot(movingFocus.centerX - movingFocus.viewportCenterX, movingFocus.centerY - movingFocus.viewportCenterY)).toBeGreaterThan(1);
+  await objectRow.dispatchEvent("dblclick");
+  await page.clock.runFor(50);
+
+  const canvasBounds = await canvas.boundingBox();
+  await canvas.dispatchEvent("wheel", { deltaY: -120, clientX: canvasBounds!.x + 100, clientY: canvasBounds!.y + 100 });
+  await page.clock.runFor(50);
+  const zoomedCamera = await canvasCamera(page);
+  expect(zoomedCamera.scale).toBeGreaterThan(movingCamera.scale);
+  await page.clock.runFor(400);
+  expect(await canvasCamera(page)).toEqual(zoomedCamera);
+
+  await objectRow.dispatchEvent("dblclick");
+  await page.clock.runFor(100);
+  await page.mouse.move(canvasBounds!.x + 100, canvasBounds!.y + 100);
+  await page.mouse.down({ button: "right" });
+  const interruptedCamera = await canvasCamera(page);
+  await page.clock.runFor(400);
+  expect(await canvasCamera(page)).toEqual(interruptedCamera);
+  await page.mouse.up({ button: "right" });
+
+  await objectRow.dispatchEvent("dblclick");
+  await page.clock.runFor(400);
+  const focused = await canvasFocus(page);
+  expect(Math.hypot(focused.centerX - focused.viewportCenterX, focused.centerY - focused.viewportCenterY)).toBeLessThan(1);
+});
+
+test("focus animates even with reduced motion enabled", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 660, y: 420 } });
+  const objectRow = page.getByRole("button", { name: "New label, label, Labels" });
+  await expect(objectRow).toBeVisible();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const initialCamera = await canvasCamera(page);
+  await objectRow.dispatchEvent("dblclick");
+  await page.clock.runFor(100);
+  expect(await canvasCamera(page)).not.toEqual(initialCamera);
+  const movingFocus = await canvasFocus(page);
+  expect(Math.hypot(movingFocus.centerX - movingFocus.viewportCenterX, movingFocus.centerY - movingFocus.viewportCenterY)).toBeGreaterThan(1);
+  await page.clock.runFor(400);
+  const focused = await canvasFocus(page);
+  expect(Math.hypot(focused.centerX - focused.viewportCenterX, focused.centerY - focused.viewportCenterY)).toBeLessThan(1);
+});
+
+test("selection history interrupts an active focus animation", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [index, name] of ["First", "Second"].entries()) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 300 + index * 300, y: 200 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const initialCamera = await canvasCamera(page);
+  await page.getByRole("button", { name: "Second, label, Labels" }).dispatchEvent("dblclick");
+  await page.clock.runFor(100);
+  expect(await canvasCamera(page)).not.toEqual(initialCamera);
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("First");
+  await page.clock.runFor(400);
+  expect(await canvasCamera(page)).toEqual(initialCamera);
+});
+
 test("double-clicking an image fits 80% of the canvas", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

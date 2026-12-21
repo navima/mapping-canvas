@@ -811,7 +811,7 @@ export default function App() {
       history.index = index;
       entry.objectIds = selection;
       applySelection(selection);
-      setCamera(entry.camera);
+      setCamera({ ...entry.camera });
       return;
     }
   }
