@@ -15,12 +15,16 @@ describe("project document foundation", () => {
       zOrder: 0,
       styleOverrides: {},
       description: "Linked reference",
+      name: "Reference point",
     };
     const parsed = parseProjectDocument({ ...project, objects: [empty] });
     expect(parseProjectDocument(JSON.parse(JSON.stringify(parsed))).objects[0]).toMatchObject(empty);
 
     const moved = applyCommand(parsed, { type: "object.update", objectId: empty.id, updates: { position: { x: 32, y: -8 } } });
-    expect(moved.objects[0]).toMatchObject({ type: "empty", position: { x: 32, y: -8 }, description: "Linked reference" });
+    expect(moved.objects[0]).toMatchObject({ type: "empty", position: { x: 32, y: -8 }, description: "Linked reference", name: "Reference point" });
+
+    const renamed = applyCommand(moved, { type: "object.update", objectId: empty.id, updates: { name: "Waypoint" } });
+    expect(renamed.objects[0]).toMatchObject({ type: "empty", name: "Waypoint" });
   });
 
   it("preserves and validates optional object descriptions", () => {

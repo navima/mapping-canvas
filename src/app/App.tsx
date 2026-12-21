@@ -215,7 +215,7 @@ export default function App() {
         const typeName = object.type[0].toUpperCase() + object.type.slice(1);
         const fallbackName = `${typeName} ${typeCounts[object.type]}`;
         const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
-        const name = (object.type === "area" || object.type === "image" ? object.name?.trim() : undefined) || labelText.trim() || fallbackName;
+        const name = (object.type === "area" || object.type === "image" || object.type === "empty" ? object.name?.trim() : undefined) || labelText.trim() || fallbackName;
         return { object, name };
       });
     return { layer, objects };
@@ -1582,6 +1582,7 @@ export default function App() {
               </div>
             ) : selectedObject?.type === "empty" ? (
               <div className="properties-form">
+                <TextInput label="Name" aria-label="Empty object name" value={selectedObject.name ?? ""} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { name: event.currentTarget.value } })} />
                 <div className="property-row">
                   <NumericInput label="X" aria-label="Empty position X" step="1" value={selectedObject.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { position: { ...selectedObject.position, x: Number(event.currentTarget.value) } } })} />
                   <NumericInput label="Y" aria-label="Empty position Y" step="1" value={selectedObject.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { position: { ...selectedObject.position, y: Number(event.currentTarget.value) } } })} />

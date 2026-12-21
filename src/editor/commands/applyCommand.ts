@@ -192,6 +192,7 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
 
     const base = {
       id: object.id,
+      name: object.name,
       layerId: object.layerId,
       position: object.position,
       rotation: object.rotation,
@@ -203,7 +204,7 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     };
     const text = object.type === "label" ? object.text
       : object.type === "path" || object.type === "area" ? object.label
-        : object.type === "image" ? object.name : undefined;
+        : object.type === "image" || object.type === "empty" ? object.name : undefined;
     const points = object.type === "path" || object.type === "area" ? object.points : undefined;
     const smoothness = object.type === "path" || object.type === "area" ? object.smoothness : 0;
     const pathPoints = points && points.length >= 2 ? points : [{ x: 0, y: 0 }, { x: 80, y: 0 }];

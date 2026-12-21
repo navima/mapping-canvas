@@ -33,6 +33,7 @@ const labelArchetypeSchema = z.object({
 
 const objectBaseSchema = z.object({
   id: z.string().min(1),
+  name: z.string().optional(),
   layerId: z.string().min(1),
   position: pointSchema,
   rotation: z.number().finite(),
