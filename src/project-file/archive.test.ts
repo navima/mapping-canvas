@@ -84,6 +84,7 @@ describe("project archive", () => {
       id: "label-1", type: "label" as const, layerId: project.layers[0].id,
       position: { x: 10, y: 20 }, rotation: 0, zOrder: 0, styleOverrides: {},
       text: "North\n\ncoast", fontSize: 36.5, fontFamily: "DM Mono" as const,
+      description: "# Coast\n\nA **rocky** shore.",
       color: "#26332d", alignment: "left" as const,
     }] };
     const archive = await writeProjectArchive(document);

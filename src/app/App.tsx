@@ -1,5 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import type { Root } from "mdast";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
@@ -9,7 +11,7 @@ import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
 import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import { applyCommand, type EditorCommand } from "../editor/commands/applyCommand";
-import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveAreaLabelStyle, resolveLabelArchetypeStyle, resolveLabelStyle, resolvePathLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point } from "../editor/model/document";
+import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveAreaLabelStyle, resolveLabelArchetypeStyle, resolveLabelStyle, resolvePathLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point, type ProjectDocument } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
@@ -19,6 +21,41 @@ import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput,
 type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 const maxRemoteProjectSize = 100 * 1024 * 1024;
+
+function objectLinkPlugin(objects: Map<string, string>) {
+  return () => (tree: Root) => {
+    type Node = { type: string; value?: string; children?: Node[]; url?: string; data?: { hProperties: Record<string, string> } };
+    function transform(node: Node) {
+      if (!node.children || node.type === "link" || node.type === "linkReference") return;
+      node.children = node.children.flatMap((child) => {
+        if (child.type !== "text" || child.value === undefined) {
+          transform(child);
+          return [child];
+        }
+        const parts: Node[] = [];
+        let offset = 0;
+        for (const match of child.value.matchAll(/\[\[([^\]\n[]+)\]\]/g)) {
+          const objectId = objects.get(match[1].trim().toLocaleLowerCase());
+          if (!objectId) continue;
+          if (match.index > offset) parts.push({ type: "text", value: child.value.slice(offset, match.index) });
+          parts.push({ type: "link", url: "#object", data: { hProperties: { "data-object-id": objectId } }, children: [{ type: "text", value: match[1] }] });
+          offset = match.index + match[0].length;
+        }
+        if (offset === 0) return [child];
+        if (offset < child.value.length) parts.push({ type: "text", value: child.value.slice(offset) });
+        return parts;
+      });
+    }
+    transform(tree as unknown as Node);
+  };
+}
+
+function withDescriptionDraft(snapshot: ProjectDocument, draft: { objectId: string; text: string } | null) {
+  const object = snapshot.objects.find((item) => item.id === draft?.objectId);
+  return draft && object && draft.text !== (object.description ?? "")
+    ? applyCommand(snapshot, { type: "object.update", objectId: object.id, updates: { description: draft.text } })
+    : snapshot;
+}
 
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
@@ -94,6 +131,10 @@ export default function App() {
   const [culledObjectIds, setCulledObjectIds] = useState<Set<string>>(() => new Set());
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
   const [propertySearchQuery, setPropertySearchQuery] = useState("");
+  const [isDescriptionOpen, setIsDescriptionOpen] = useState(false);
+  const [descriptionMode, setDescriptionMode] = useState<"display" | "edit">("display");
+  const [descriptionDraft, setDescriptionDraft] = useState<{ objectId: string; text: string } | null>(null);
+  const descriptionDraftRef = useRef(descriptionDraft);
   const draggedObject = useRef<{ id: string; layerId: string } | null>(null);
   const [objectDropTarget, setObjectDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
   const [activeTool, setActiveTool] = useState<Tool>("select");
@@ -145,7 +186,7 @@ export default function App() {
   const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
   const selectedAreaLabelStyle = selectedArea ? resolveAreaLabelStyle(document, selectedArea) : null;
   const normalizedObjectSearch = objectSearchQuery.trim().toLocaleLowerCase();
-  const objectGroups = [...document.layers].reverse().map((layer) => {
+  const allObjectGroups = [...document.layers].reverse().map((layer) => {
     const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
     const objects = document.objects
       .filter((object) => object.layerId === layer.id)
@@ -157,13 +198,25 @@ export default function App() {
         const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
         const name = labelText.trim() || (object.type === "image" ? object.name?.trim() : undefined) || fallbackName;
         return { object, name };
-      })
-      .filter(({ object, name }) => !normalizedObjectSearch
-        || name.toLocaleLowerCase().includes(normalizedObjectSearch)
-        || object.type.includes(normalizedObjectSearch)
-        || layer.name.toLocaleLowerCase().includes(normalizedObjectSearch));
+      });
     return { layer, objects };
   });
+  const descriptionObjectNames = new Map<string, string>();
+  let selectedObjectName = "Description";
+  for (const { objects } of allObjectGroups) {
+    for (const { object, name } of objects) {
+      if (object.id === selectedObjectId) selectedObjectName = name;
+      const key = name.toLocaleLowerCase();
+      if (!descriptionObjectNames.has(key)) descriptionObjectNames.set(key, object.id);
+    }
+  }
+  const objectGroups = allObjectGroups.map(({ layer, objects }) => ({
+    layer,
+    objects: objects.filter(({ object, name }) => !normalizedObjectSearch
+        || name.toLocaleLowerCase().includes(normalizedObjectSearch)
+        || object.type.includes(normalizedObjectSearch)
+        || layer.name.toLocaleLowerCase().includes(normalizedObjectSearch)),
+  }));
 
   useEffect(() => {
     documentRef.current = document;
@@ -291,6 +344,7 @@ export default function App() {
     };
     execute({ type: "object.add", object: label });
     setSelectedObjectId(label.id);
+    setDescriptionMode("display");
   }
 
   function createPath(kind: "road" | "river", absolutePoints: Point[]) {
@@ -318,6 +372,7 @@ export default function App() {
     };
     execute({ type: "object.add", object: path });
     setSelectedObjectId(path.id);
+    setDescriptionMode("display");
   }
 
   function createRegion(absolutePoints: Point[]) {
@@ -347,6 +402,7 @@ export default function App() {
     };
     execute({ type: "object.add", object: area });
     setSelectedObjectId(area.id);
+    setDescriptionMode("display");
   }
 
   async function trackImageOperation(operation: () => Promise<void>) {
@@ -360,7 +416,9 @@ export default function App() {
 
   async function saveProject() {
     try {
-      const archive = await writeProjectArchive(document, assetStore);
+      const snapshot = withDescriptionDraft(document, descriptionDraftRef.current);
+      commitDescriptionDraft();
+      const archive = await writeProjectArchive(snapshot, assetStore);
       const url = URL.createObjectURL(archive);
       const link = globalThis.document.createElement("a");
       const safeName = document.name
@@ -450,7 +508,10 @@ export default function App() {
         label: loadedDocument.layers[loadedDocument.layers.length - 1].id,
       };
       setSelectedObjectId(null);
+      setDescriptionMode("display");
       setTextDraft(null);
+      descriptionDraftRef.current = null;
+      setDescriptionDraft(null);
       setRotationDraft(null);
       setCamera({ x: 0, y: 0, scale: 1 });
       setFitRequest((request) => request + 1);
@@ -501,7 +562,7 @@ export default function App() {
 
   useEffect(() => {
     if (isRestoringProject || !canSaveLocally || isLoadingProject) return;
-    let snapshot = document;
+    let snapshot = withDescriptionDraft(document, descriptionDraft);
     const textObject = document.objects.find((object) => object.id === textDraft?.objectId);
     if (textDraft && textObject?.type === "label") {
       const style = resolveLabelStyle(document, textObject);
@@ -519,7 +580,7 @@ export default function App() {
       () => setLocalStorageError(null),
       () => setLocalStorageError("Unable to save locally. Download a project file to save your work."),
     );
-  }, [assetStore, camera.scale, canSaveLocally, document, isLoadingProject, isRenamingProject, isRestoringProject, projectNameDraft, textDraft]);
+  }, [assetStore, camera.scale, canSaveLocally, descriptionDraft, document, isLoadingProject, isRenamingProject, isRestoringProject, projectNameDraft, textDraft]);
 
   async function importFont(file: File) {
     if (fontImportingRef.current) return;
@@ -589,6 +650,7 @@ export default function App() {
           throw error;
         }
         setSelectedObjectId(image.id);
+        setDescriptionMode("display");
         importedCount += 1;
       } catch (error) {
         setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
@@ -625,6 +687,16 @@ export default function App() {
     }
   }
 
+  function commitDescriptionDraft() {
+    const draft = descriptionDraftRef.current;
+    descriptionDraftRef.current = null;
+    setDescriptionDraft(null);
+    const object = document.objects.find((item) => item.id === draft?.objectId);
+    if (draft && object && draft.text !== (object.description ?? "")) {
+      execute({ type: "object.update", objectId: object.id, updates: { description: draft.text } });
+    }
+  }
+
   function commitTextDraft() {
     if (selectedArea && textDraft?.objectId === selectedArea.id) {
       if (textDraft.text !== (selectedArea.label ?? "")) execute({ type: "object.update", objectId: selectedArea.id, updates: { label: textDraft.text } });
@@ -647,7 +719,11 @@ export default function App() {
   }
 
   function selectObject(objectId: string | null) {
-    if (objectId !== selectedObjectId) commitTextDraft();
+    if (objectId !== selectedObjectId) {
+      commitTextDraft();
+      commitDescriptionDraft();
+      setDescriptionMode("display");
+    }
     setSelectedObjectId(objectId);
   }
 
@@ -1011,6 +1087,12 @@ export default function App() {
             </button>
           </div>
           <span className="rail-rule" />
+          <div className="tool-group">
+            <button className={`tool-button ${isDescriptionOpen ? "is-active" : ""}`} type="button" title={`${isDescriptionOpen ? "Close" : "Open"} description`} aria-label={`${isDescriptionOpen ? "Close" : "Open"} description`} aria-expanded={isDescriptionOpen} aria-controls={isDescriptionOpen ? "description-panel" : undefined} onClick={() => { commitDescriptionDraft(); setDescriptionMode("display"); setIsDescriptionOpen((isOpen) => !isOpen); }}>
+              <FileText size={18} />
+            </button>
+          </div>
+          <span className="rail-rule" />
           <div className="rail-bottom">
             <div className="history-actions rail-history-actions">
               <button className="tool-button" type="button" title="Undo" aria-label="Undo" onClick={() => dispatch({ type: "undo" })} disabled={maskBusy || state.past.length === 0}><Undo2 size={18} /></button>
@@ -1019,7 +1101,7 @@ export default function App() {
           </div>
         </aside>
 
-        <section className="canvas-column" aria-label="Editor">
+        <section className={`canvas-column${isDescriptionOpen ? " has-description-panel" : ""}`} aria-label="Editor">
           <CanvasViewport
             key={isMobileView ? "viewer" : "editor"}
             stageRef={stageRef}
@@ -1060,6 +1142,22 @@ export default function App() {
               if (fontFiles.length > 0) void (async () => { for (const file of fontFiles) await importFont(file); })();
             }}
           />
+          {!isMobileView && isDescriptionOpen && (
+            <section id="description-panel" className="description-panel" aria-label="Object description">
+              <div className="description-heading">
+                <div className="panel-title"><FileText size={15} /><h2 title={selectedObjectName}>{selectedObjectName}</h2></div>
+                <button className="small-icon-button" type="button" title="Edit description" aria-label="Edit description" disabled={!selectedObject || descriptionMode === "edit"} onClick={() => setDescriptionMode("edit")}><Pencil size={14} /></button>
+                <button className="small-icon-button" type="button" title="Close description" aria-label="Close description panel" onClick={() => { commitDescriptionDraft(); setDescriptionMode("display"); setIsDescriptionOpen(false); }}><X size={14} /></button>
+              </div>
+              {selectedObject ? <>
+                {descriptionMode === "edit" ? <textarea autoFocus aria-label="Description markdown" value={descriptionDraft?.objectId === selectedObject.id ? descriptionDraft.text : selectedObject.description ?? ""} onChange={(event) => { const draft = { objectId: selectedObject.id, text: event.currentTarget.value }; descriptionDraftRef.current = draft; setDescriptionDraft(draft); }} onBlur={() => { commitDescriptionDraft(); setDescriptionMode("display"); }} /> :
+                  <div className="description-content">{selectedObject.description ? <ReactMarkdown skipHtml remarkPlugins={[objectLinkPlugin(descriptionObjectNames)]} components={{ a: ({ children, node, ...props }) => {
+                    const objectId = node?.properties["data-object-id"];
+                    return typeof objectId === "string" ? <a {...props} onClick={(event) => { event.preventDefault(); selectObject(objectId); }}>{children}</a> : <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
+                  }, img: ({ alt }) => <span>{alt}</span> }}>{selectedObject.description}</ReactMarkdown> : <p className="description-empty">No description</p>}</div>}
+              </> : <p className="description-empty">No object selected</p>}
+            </section>
+          )}
           {!isMobileView && activeTool === "mask" && selectedImage && (
             <section className="mask-options-panel" aria-label="Image mask options">
               <div className="mask-options-heading"><Brush size={15} /><h2>Image mask</h2></div>

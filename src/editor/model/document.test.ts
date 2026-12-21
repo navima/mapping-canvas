@@ -4,6 +4,16 @@ import { createProject } from "./createProject";
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("preserves and validates optional object descriptions", () => {
+    const project = createProject();
+    const label = { id: "description-label", type: "label" as const, layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Town", fontSize: 16, color: "#000000", alignment: "left" as const };
+    const legacy = parseProjectDocument({ ...project, objects: [label] });
+    expect(legacy.objects[0].description).toBeUndefined();
+    const updated = applyCommand(legacy, { type: "object.update", objectId: label.id, updates: { description: "# Town\nDetails" } });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(updated))).objects[0].description).toBe("# Town\nDetails");
+    expect(() => parseProjectDocument({ ...project, objects: [{ ...label, description: 123 }] })).toThrow();
+  });
+
   it("validates image mask references and protects referenced masks", () => {
     const project = createProject();
     const asset = { id: "image", mediaType: "image/webp" as const, width: 10, height: 10 };

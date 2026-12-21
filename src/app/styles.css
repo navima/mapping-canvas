@@ -63,6 +63,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .mask-options-panel > :not(.mask-options-heading) { pointer-events: auto; }
 .mask-options-heading { display: flex; align-items: center; gap: 7px; color: var(--accent); }
 .mask-options-heading h2 { margin: 0; color: #dbe3dc; font-size: 11px; font-weight: 600; }
+.has-description-panel .mask-options-panel { top: 50px; right: 14px; left: auto; width: min(240px, calc(50% - 21px)); }
+.has-description-panel:has(.mask-options-panel) .description-panel { width: min(300px, calc(50% - 21px)); }
+.description-panel { position: absolute; top: 14px; left: 14px; z-index: 4; width: min(300px, calc(100% - 28px)); max-height: calc(100% - 56px); display: flex; flex-direction: column; gap: 10px; padding: 12px; color: var(--text); border: 1px solid #45584b; border-radius: 6px; background: #202b25; box-shadow: 0 8px 24px rgb(0 0 0 / 28%); }
+.description-heading { display: flex; align-items: center; gap: 5px; }
+.description-heading .panel-title { min-width: 0; }
+.description-heading .panel-title svg, .description-heading .small-icon-button { flex-shrink: 0; }
+.description-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.description-heading > :last-child { margin-left: auto; }
+.description-panel textarea { width: 100%; min-height: 180px; max-height: 50vh; padding: 9px; color: var(--text); border: 1px solid #536259; border-radius: 4px; outline: none; background: #18211d; font: 11px/1.5 var(--mono); resize: vertical; }
+.description-panel textarea:focus { border-color: #839d5c; }
+.description-content { min-height: 70px; overflow: auto; color: #d3ddd4; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; }
+.description-content * { user-select: text; }
+.description-content > :first-child { margin-top: 0; }
+.description-content > :last-child { margin-bottom: 0; }
+.description-content h1, .description-content h2, .description-content h3 { font-size: 14px; }
+.description-content a { color: #c3e276; }
+.description-content pre { overflow-x: auto; padding: 8px; background: #18211d; }
+.description-empty { margin: 0; color: #91a097; font-size: 11px; }
 .file-drop-overlay { position: absolute; inset: 12px; z-index: 2; display: flex; align-items: center; justify-content: center; color: #355f4c; border: 1px dashed #719451; background: rgb(233 234 236 / 88%); font-size: 13px; font-weight: 600; pointer-events: none; }
 .canvas-host canvas { position: absolute; inset: 0; }
 .canvas-welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 11px; color: #93a096; font-size: 13px; pointer-events: none; }

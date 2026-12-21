@@ -24,6 +24,113 @@ function imageEncodingCounts(page: Page) {
   return page.evaluate(() => (window as unknown as { imageEncodingCounts: { workers: number; blobs: number } }).imageEncodingCounts);
 }
 
+test("edits, renders, undoes and saves object descriptions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open description" }).click();
+  const panel = page.getByRole("region", { name: "Object description" });
+  await expect(panel.getByText("No object selected")).toBeVisible();
+  await expect(panel.locator(".description-heading h2")).toHaveText("Description");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 350, y: 220 } });
+  await expect(panel.locator(".description-heading h2")).toHaveText("New label");
+  await page.getByRole("textbox", { name: "Label text" }).fill("Harbor");
+  await expect(panel.locator(".description-heading h2")).toHaveText("Harbor");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  const editor = panel.getByRole("textbox", { name: "Description markdown" });
+  await expect(editor).toBeFocused();
+  const markdown = "# Harbor\n\nA **busy** port.\n\n<script>alert(1)</script>";
+  await editor.fill(markdown);
+  await editor.blur();
+  await expect(editor).toHaveCount(0);
+  await expect(panel.locator(".description-content").getByRole("heading", { name: "Harbor" })).toBeVisible();
+  await expect(panel.locator("strong")).toHaveText("busy");
+  await expect(panel.locator("script")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(panel.getByText("No description")).toBeVisible();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(panel.locator(".description-content").getByRole("heading", { name: "Harbor" })).toBeVisible();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await editor.fill(`${markdown}\n\nDraft`);
+  const download = page.waitForEvent("download");
+  await editor.press("Control+s");
+  const projectPath = await (await download).path();
+  await page.getByLabel("Open project file").setInputFiles({ name: "description.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await page.getByRole("button", { name: "Harbor, label, Labels" }).click();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor).toHaveValue(`${markdown}\n\nDraft`);
+  await page.getByRole("button", { name: "Close description panel" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("keeps descriptions with their objects and restores an editing draft", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 350, y: 180 } });
+  await page.getByRole("textbox", { name: "Label text" }).fill("First");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 500, y: 260 } });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Second");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await page.getByRole("button", { name: "Open description" }).click();
+  await expect(page.locator(".description-heading h2")).toHaveText("Second");
+  await page.getByRole("button", { name: "Edit description" }).click();
+  const editor = page.getByRole("textbox", { name: "Description markdown" });
+  await editor.fill("Second description");
+  await page.getByRole("button", { name: "First, label, Labels" }).click();
+  await expect(page.locator(".description-heading h2")).toHaveText("First");
+  await expect(editor).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor).toHaveValue("");
+  await editor.fill("First draft");
+  await expect.poll(async () => {
+    const saved = await localProject(page);
+    const object = saved?.document.objects.find((item) => item.text === "First") as { description?: string } | undefined;
+    return object?.description;
+  }).toBe("First draft");
+  await page.reload();
+  await page.getByRole("button", { name: "Open description" }).click();
+  await page.getByRole("button", { name: "First, label, Labels" }).click();
+  await expect(page.getByRole("region", { name: "Object description" })).toContainText("First draft");
+  await page.getByRole("button", { name: "Second, label, Labels" }).click();
+  await expect(page.getByRole("region", { name: "Object description" })).toContainText("Second description");
+});
+
+test("description object links select the named object", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [index, name] of ["Harbor", "Castle"].entries()) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 350 + index * 100, y: 200 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  await page.getByRole("button", { name: "Open description" }).click();
+  const panel = page.getByRole("region", { name: "Object description" });
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await panel.getByRole("textbox", { name: "Description markdown" }).fill("Visit **[[harbor]]** and [[Missing]]. `[[Harbor]]` [External](https://example.com)");
+  await panel.getByRole("textbox", { name: "Description markdown" }).blur();
+  await expect(panel.getByRole("link", { name: "harbor" })).toHaveCount(1);
+  await expect(panel.locator("code")).toHaveText("[[Harbor]]");
+  await expect(panel).toContainText("[[Missing]]");
+  await expect(panel.getByRole("link", { name: "External" })).toHaveAttribute("href", "https://example.com");
+  await page.getByRole("button", { name: "Open objects search" }).click();
+  await page.getByRole("searchbox", { name: "Search objects" }).fill("Castle");
+  await panel.getByRole("link", { name: "harbor" }).click();
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Harbor");
+  await page.getByRole("textbox", { name: "Label text" }).fill("Port");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await page.getByRole("button", { name: "Castle, label, Labels" }).click();
+  await expect(panel).toContainText("[[harbor]]");
+  await expect(panel.getByRole("link", { name: "harbor" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close objects search" }).click();
+  await page.getByRole("button", { name: "Port, label, Labels" }).click();
+  await expect(page.getByRole("button", { name: "Port, label, Labels" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByText("No description")).toBeVisible();
+});
+
 test("copies the visible canvas to the clipboard", async ({ page }) => {
   await page.goto("/");
   const host = page.locator("[data-canvas-host]");

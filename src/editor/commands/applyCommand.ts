@@ -8,6 +8,7 @@ export type CanvasObjectUpdates = {
   zOrder?: number;
   locked?: boolean;
   visible?: boolean;
+  description?: string;
   leaderEnd?: Point | null;
   archetypeId?: string;
   text?: string;

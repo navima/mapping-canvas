@@ -39,6 +39,7 @@ const objectBaseSchema = z.object({
   zOrder: z.number().int(),
   locked: z.boolean().optional(),
   visible: z.boolean().optional(),
+  description: z.string().optional(),
   styleOverrides: styleOverridesSchema,
 });
 
