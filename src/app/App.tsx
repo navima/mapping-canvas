@@ -4,7 +4,7 @@ import type { Root } from "mdast";
 import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, Ghost, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
-import type { CameraTransform } from "../canvas/camera";
+import { maximumCameraScale, minimumCameraScale, type CameraTransform } from "../canvas/camera";
 import { getAreaGeometry, getPathLength, isPointInArea } from "../canvas/geometry";
 import { paintImageMask, type MaskBrush } from "../canvas/imageMask";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
@@ -21,6 +21,20 @@ import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput,
 type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 const maxRemoteProjectSize = 100 * 1024 * 1024;
+const cameraStorageKey = "mapping-canvas-camera";
+
+function readSessionCamera(): CameraTransform | null {
+  try {
+    const stored: unknown = JSON.parse(window.sessionStorage.getItem(cameraStorageKey) ?? "null");
+    if (!stored || typeof stored !== "object" || !("x" in stored) || !("y" in stored) || !("scale" in stored)) return null;
+    const { x, y, scale } = stored;
+    if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)
+      || typeof scale !== "number" || !Number.isFinite(scale) || scale < minimumCameraScale || scale > maximumCameraScale) return null;
+    return { x, y, scale };
+  } catch {
+    return null;
+  }
+}
 
 function objectLinkPlugin(objects: Map<string, string>) {
   return () => (tree: Root) => {
@@ -150,7 +164,8 @@ export default function App() {
   const [collapsedArchetypeIds, setCollapsedArchetypeIds] = useState<Set<string>>(() => new Set());
   const [isRenamingProject, setIsRenamingProject] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState(document.name);
-  const [camera, setCamera] = useState<CameraTransform>({ x: 0, y: 0, scale: 1 });
+  const [restoredCamera] = useState(readSessionCamera);
+  const [camera, setCamera] = useState<CameraTransform>(() => restoredCamera ?? { x: 0, y: 0, scale: 1 });
   const [fitRequest, setFitRequest] = useState(0);
   const [focusRequest, setFocusRequest] = useState<{ objectId: string; requestId: number } | null>(null);
   const focusRequestSequence = useRef(0);
@@ -236,6 +251,14 @@ export default function App() {
   useEffect(() => {
     documentRef.current = document;
   }, [document]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(cameraStorageKey, JSON.stringify(camera));
+    } catch {
+      return;
+    }
+  }, [camera]);
 
   useEffect(() => {
     setSelectedObjectIds((current) => {
@@ -606,7 +629,7 @@ export default function App() {
             label: saved.document.layers[saved.document.layers.length - 1].id,
           };
           dispatch({ type: "reset", document: saved.document });
-          setFitRequest((request) => request + 1);
+          if (!restoredCamera) setFitRequest((request) => request + 1);
         }
         if (projectUrl && (navigation?.type !== "reload" || !saved)) {
           await loadProjectRef.current(projectUrl);
@@ -619,7 +642,7 @@ export default function App() {
         setIsRestoringProject(false);
       }
     })();
-  }, [assetStore]);
+  }, [assetStore, restoredCamera]);
 
   useEffect(() => {
     if (isRestoringProject || !canSaveLocally || isLoadingProject) return;

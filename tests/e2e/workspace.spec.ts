@@ -32,6 +32,39 @@ function canvasCamera(page: Page) {
   });
 }
 
+test("preserves the camera position and zoom across reloads", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 350, y: 220 } });
+  await expect.poll(async () => (await localProject(page))?.document.objects.length).toBe(1);
+  const bounds = await canvas.boundingBox();
+  await page.mouse.move(bounds!.x + 250, bounds!.y + 150);
+  await page.mouse.wheel(0, -250);
+  await expect.poll(async () => (await canvasCamera(page)).scale).toBeGreaterThan(1);
+  const camera = await canvasCamera(page);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("mapping-canvas-camera") ?? "null"))).toEqual(camera);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  await expect.poll(() => canvasCamera(page)).toEqual(camera);
+});
+
+test("fits the restored project when the saved camera is invalid", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 350, y: 220 } });
+  await expect.poll(async () => (await localProject(page))?.document.objects.length).toBe(1);
+  await page.evaluate(() => sessionStorage.removeItem("mapping-canvas-camera"));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  const fittedCamera = await canvasCamera(page);
+  await page.evaluate(() => sessionStorage.setItem("mapping-canvas-camera", JSON.stringify({ x: 2, y: 3, scale: 0 })));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  await expect.poll(() => canvasCamera(page)).toEqual(fittedCamera);
+});
+
 test("edits, renders, undoes and saves object descriptions", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Open description" }).click();
