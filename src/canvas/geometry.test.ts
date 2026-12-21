@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { clipSelectionOutline, getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getSelectionOutline, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, nearestGeometrySegment } from "./geometry";
+import { clipSelectionOutline, getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getSelectionOutline, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, isPointInArea, nearestGeometrySegment } from "./geometry";
 
 describe("viewport culling", () => {
   it("bounds rotated geometry and the control points of smooth curves", () => {
@@ -79,6 +79,14 @@ describe("path geometry", () => {
 });
 
 describe("area geometry", () => {
+  it("tests positions against transformed and smoothed area outlines", () => {
+    const points = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+    expect(isPointInArea({ x: 0, y: 70 }, points, 0, { x: 50, y: 20 }, 90)).toBe(true);
+    expect(isPointInArea({ x: 50, y: 70 }, points, 0, { x: 50, y: 20 }, 90)).toBe(true);
+    expect(isPointInArea({ x: 60, y: 70 }, points, 0, { x: 50, y: 20 }, 90)).toBe(false);
+    expect(isPointInArea({ x: 50, y: -5 }, points, 0, { x: 0, y: 0 }, 0)).toBe(false);
+    expect(isPointInArea({ x: 50, y: -5 }, points, 0.5, { x: 0, y: 0 }, 0)).toBe(true);
+  });
   it("creates text paths that follow straight and smoothed path geometry", () => {
     const points = [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }];
     const cubicPoints = [...points, { x: 30, y: 10 }];

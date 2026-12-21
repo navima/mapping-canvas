@@ -63,6 +63,41 @@ test("edits, renders, undoes and saves object descriptions", async ({ page }) =>
   await expect(panel).toHaveCount(0);
 });
 
+test("shows and updates containing areas in object descriptions", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [name, points] of [
+    ["Outer", [{ x: 180, y: 120 }, { x: 520, y: 120 }, { x: 520, y: 400 }, { x: 180, y: 400 }]],
+    ["Inner", [{ x: 260, y: 180 }, { x: 440, y: 180 }, { x: 440, y: 320 }, { x: 260, y: 320 }]],
+  ] as const) {
+    await page.getByRole("button", { name: "Draw region" }).click();
+    for (const point of points.slice(0, -1)) await canvas.click({ position: point });
+    await canvas.dblclick({ position: points[points.length - 1] });
+    await page.getByRole("textbox", { name: "Region label", exact: true }).fill(name);
+    await page.getByRole("textbox", { name: "Region label", exact: true }).blur();
+  }
+  await page.getByRole("button", { name: "Add empty object" }).click();
+  await canvas.click({ position: { x: 350, y: 250 } });
+  await page.getByRole("button", { name: "Open description" }).click();
+  const panel = page.getByRole("region", { name: "Object description" });
+  const hierarchy = panel.getByRole("navigation", { name: "Containing areas" });
+  await expect(hierarchy.getByRole("button")).toHaveText(["Outer", "Inner"]);
+  const positionX = page.getByRole("spinbutton", { name: "Empty position X" });
+  await positionX.fill("210");
+  await positionX.press("Enter");
+  await expect(hierarchy.getByRole("button")).toHaveText(["Outer"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(hierarchy.getByRole("button")).toHaveText(["Outer", "Inner"]);
+  await positionX.fill("600");
+  await positionX.press("Enter");
+  await expect(hierarchy).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(hierarchy.getByRole("button")).toHaveText(["Outer", "Inner"]);
+  await hierarchy.getByRole("button", { name: "Inner" }).click();
+  await expect(panel.locator(".description-heading h2")).toHaveText("Inner");
+  await expect(hierarchy.getByRole("button")).toHaveText(["Outer"]);
+});
+
 test("keeps descriptions with their objects and restores an editing draft", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

@@ -65,12 +65,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .mask-options-heading h2 { margin: 0; color: #dbe3dc; font-size: 11px; font-weight: 600; }
 .has-description-panel .mask-options-panel { top: 50px; right: 14px; left: auto; width: min(240px, calc(50% - 21px)); }
 .has-description-panel:has(.mask-options-panel) .description-panel { width: min(300px, calc(50% - 21px)); }
-.description-panel { position: absolute; top: 14px; left: 14px; z-index: 4; width: min(300px, calc(100% - 28px)); max-height: calc(100% - 56px); display: flex; flex-direction: column; gap: 10px; padding: 12px; color: var(--text); border: 1px solid #45584b; border-radius: 6px; background: #202b25; box-shadow: 0 8px 24px rgb(0 0 0 / 28%); }
+.description-panel { position: absolute; top: 14px; left: 14px; z-index: 4; width: min(300px, calc(100% - 28px)); max-height: calc(100% - 56px); display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 12px; color: var(--text); border: 1px solid #45584b; border-radius: 6px; background: #202b25; box-shadow: 0 8px 24px rgb(0 0 0 / 28%); }
 .description-heading { display: flex; align-items: center; gap: 5px; }
 .description-heading .panel-title { min-width: 0; }
 .description-heading .panel-title svg, .description-heading .small-icon-button { flex-shrink: 0; }
 .description-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .description-heading > :last-child { margin-left: auto; }
+.area-hierarchy { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; font-size: 11px; }
+.area-hierarchy span { display: inline-flex; align-items: center; min-width: 0; gap: 3px; }
+.area-hierarchy svg { flex-shrink: 0; color: #91a097; }
+.area-hierarchy button { min-width: 0; padding: 0; color: #c3e276; border: 0; background: none; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.area-hierarchy button:hover { text-decoration: underline; }
 .description-panel textarea { width: 100%; min-height: 180px; max-height: 50vh; padding: 9px; color: var(--text); border: 1px solid #536259; border-radius: 4px; outline: none; background: #18211d; font: 11px/1.5 var(--mono); resize: vertical; }
 .description-panel textarea:focus { border-color: #839d5c; }
 .description-content { min-height: 70px; overflow: auto; color: #d3ddd4; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; }

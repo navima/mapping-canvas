@@ -1,11 +1,11 @@
-import { Children, cloneElement, isValidElement, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Root } from "mdast";
 import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, Ghost, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
-import { getAreaGeometry, getPathLength } from "../canvas/geometry";
+import { getAreaGeometry, getPathLength, isPointInArea } from "../canvas/geometry";
 import { paintImageMask, type MaskBrush } from "../canvas/imageMask";
 import { getPositionPreservingLabelAnchor } from "../canvas/labelLayout";
 import { AssetStore } from "../assets/assetStore";
@@ -213,6 +213,17 @@ export default function App() {
       if (!descriptionObjectNames.has(key)) descriptionObjectNames.set(key, object.id);
     }
   }
+  const hierarchyDocument = numericPreview ?? document;
+  const containingAreaIds = useMemo(() => {
+    const hierarchyObject = hierarchyDocument.objects.find((object) => object.id === selectedObjectId);
+    if (!isDescriptionOpen || isMobileView || !hierarchyObject) return [];
+    return hierarchyDocument.objects.flatMap((area) => area.type === "area" && area.id !== hierarchyObject.id
+      && isPointInArea(hierarchyObject.position, area.points, area.smoothness, area.position, area.rotation)
+      ? [{ id: area.id, size: getAreaGeometry(area.points, area.smoothness).area }]
+      : []).sort((left, right) => right.size - left.size).map((area) => area.id);
+  }, [hierarchyDocument.objects, selectedObjectId, isDescriptionOpen, isMobileView]);
+  const objectNames = new Map(allObjectGroups.flatMap(({ objects }) => objects.map(({ object, name }) => [object.id, name] as const)));
+  const containingAreas = containingAreaIds.map((id) => ({ id, name: objectNames.get(id) ?? "Area" }));
   const objectGroups = allObjectGroups.map(({ layer, objects }) => ({
     layer,
     objects: objects.filter(({ object, name }) => !normalizedObjectSearch
@@ -1195,6 +1206,9 @@ export default function App() {
                 <button className="small-icon-button" type="button" title="Close description" aria-label="Close description panel" onClick={() => { commitDescriptionDraft(); setDescriptionMode("display"); setIsDescriptionOpen(false); }}><X size={14} /></button>
               </div>
               {selectedObject ? <>
+                {containingAreas.length > 0 && <nav className="area-hierarchy" aria-label="Containing areas">
+                  {containingAreas.map((area, index) => <span key={area.id}>{index > 0 && <ChevronRight size={12} aria-hidden="true" />}<button type="button" onClick={() => selectObject(area.id)}>{area.name}</button></span>)}
+                </nav>}
                 {descriptionMode === "edit" ? <textarea autoFocus aria-label="Description markdown" value={descriptionDraft?.objectId === selectedObject.id ? descriptionDraft.text : selectedObject.description ?? ""} onChange={(event) => { const draft = { objectId: selectedObject.id, text: event.currentTarget.value }; descriptionDraftRef.current = draft; setDescriptionDraft(draft); }} onBlur={() => { commitDescriptionDraft(); setDescriptionMode("display"); }} /> :
                   <div className="description-content">{selectedObject.description ? <ReactMarkdown skipHtml remarkPlugins={[objectLinkPlugin(descriptionObjectNames)]} components={{ a: ({ children, node, ...props }) => {
                     const objectId = node?.properties["data-object-id"];

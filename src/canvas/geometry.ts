@@ -53,6 +53,31 @@ function getAreaOutline(points: Point[], smoothness: number): Point[] {
   return outline;
 }
 
+export function isPointInArea(point: Point, points: Point[], smoothness: number, position: Point, rotation: number): boolean {
+  const angle = rotation * Math.PI / 180;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const deltaX = point.x - position.x;
+  const deltaY = point.y - position.y;
+  const localPoint = { x: deltaX * cosine + deltaY * sine, y: -deltaX * sine + deltaY * cosine };
+  const outline = getAreaOutline(points, smoothness);
+  if (outline.length < 3) return false;
+  let winding = 0;
+  for (let index = 0; index < outline.length; index += 1) {
+    const start = outline[index];
+    const end = outline[(index + 1) % outline.length];
+    const edgeX = end.x - start.x;
+    const edgeY = end.y - start.y;
+    const cross = edgeX * (localPoint.y - start.y) - edgeY * (localPoint.x - start.x);
+    const lengthSquared = edgeX * edgeX + edgeY * edgeY;
+    const projection = (localPoint.x - start.x) * edgeX + (localPoint.y - start.y) * edgeY;
+    if (lengthSquared > 0 && Math.abs(cross) <= 1e-9 * Math.sqrt(lengthSquared) && projection >= 0 && projection <= lengthSquared) return true;
+    if (start.y <= localPoint.y && end.y > localPoint.y && cross > 0) winding += 1;
+    if (start.y > localPoint.y && end.y <= localPoint.y && cross < 0) winding -= 1;
+  }
+  return winding !== 0;
+}
+
 export function getAreaScreenSize(points: Point[], smoothness: number, rotation: number, scale: number): number {
   const outline = getAreaOutline(points, smoothness);
   if (outline.length === 0) return 0;
