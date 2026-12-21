@@ -760,6 +760,80 @@ test("renders screen-scaled stripes for areas", async ({ page }) => {
   await expect.poll(stripeScale).toBeCloseTo(1, 6);
 });
 
+test("modifier selection moves and deletes multiple objects as single undo steps", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [name, x] of [["First", 220], ["Second", 420]] as const) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x, y: 170 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  const first = page.getByRole("button", { name: "First, label, Labels" });
+  const second = page.getByRole("button", { name: "Second, label, Labels" });
+  await first.click();
+  await second.click({ modifiers: ["Control"] });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("2 objects selected")).toBeVisible();
+  await second.click({ modifiers: ["Shift"] });
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 422, y: 175 }, modifiers: ["Shift"] });
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await canvas.click({ position: { x: 422, y: 175 }, modifiers: ["Control"] });
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  await canvas.click({ position: { x: 422, y: 175 }, modifiers: ["Control"] });
+  await canvas.click({ position: { x: 600, y: 300 }, modifiers: ["Shift"] });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 222, bounds!.y + 175);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 262, bounds!.y + 205, { steps: 4 });
+  await page.mouse.up();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await first.click();
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("260");
+  await second.click({ modifiers: ["Control"] });
+  await second.click();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("460");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("420");
+  await first.click({ modifiers: ["Control"] });
+  await page.getByRole("button", { name: "Delete selected objects" }).click();
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await first.click();
+  await second.click({ modifiers: ["Shift"] });
+  await page.keyboard.press("Delete");
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await page.getByRole("button", { name: "Lock First" }).click();
+  await first.click();
+  await second.click({ modifiers: ["Shift"] });
+  await page.mouse.move(bounds!.x + 422, bounds!.y + 175);
+  await page.mouse.down();
+  await page.mouse.move(bounds!.x + 452, bounds!.y + 175, { steps: 4 });
+  await page.mouse.up();
+  await first.click();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("220");
+  await second.click();
+  await expect(page.getByRole("spinbutton", { name: "Position X" })).toHaveValue("450");
+  await canvas.click({ position: { x: 600, y: 300 } });
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+});
+
 test("drag reorders objects and their canvas stacking with undo and redo", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

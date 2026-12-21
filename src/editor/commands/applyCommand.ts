@@ -38,6 +38,7 @@ export type CanvasObjectUpdates = {
 };
 
 export type EditorCommand =
+  | { type: "batch"; commands: EditorCommand[] }
   | { type: "project.rename"; name: string }
   | { type: "layer.add"; layer: Layer }
   | { type: "layer.update"; layerId: string; updates: Partial<Pick<Layer, "name" | "visible">> }
@@ -62,6 +63,8 @@ export type EditorCommand =
   | { type: "scale.set"; scale: ScaleCalibration | null };
 
 export function applyCommand(document: ProjectDocument, command: EditorCommand): ProjectDocument {
+  if (command.type === "batch") return command.commands.reduce(applyCommand, document);
+
   if (command.type === "font.remove") {
     if (!(document.fonts ?? []).some((font) => font.id === command.fontId)) throw new Error(`Unknown font: ${command.fontId}`);
     if (isFontReferenced(document, command.fontId)) throw new Error(`Font is referenced: ${command.fontId}`);

@@ -227,6 +227,7 @@ type CanvasViewportProps = {
   readOnly?: boolean;
   fitRequest?: number;
   selectedObjectId: string | null;
+  selectedObjectIds: string[];
   maskBrush: MaskBrush;
   maskBusy: boolean;
   onPaintMask: (image: ImageObject, points: Point[], brush: MaskBrush) => void;
@@ -234,7 +235,7 @@ type CanvasViewportProps = {
   draftText: { objectId: string; text: string } | null;
   draftRotation: { objectId: string; rotation: number } | null;
   draftSmoothness: { objectId: string; smoothness: number } | null;
-  onSelect: (objectId: string | null) => void;
+  onSelect: (objectId: string | null, additive?: boolean) => void;
   onFocusLabel: (objectId: string) => void;
   onCreateLabel: (position: Point) => void;
   onCreateEmpty: (position: Point) => void;
@@ -257,6 +258,7 @@ export default function CanvasViewport({
   readOnly = false,
   fitRequest,
   selectedObjectId,
+  selectedObjectIds,
   maskBrush,
   maskBusy,
   onPaintMask,
@@ -538,7 +540,7 @@ export default function CanvasViewport({
   }
 
   function findVertexAtPoint(position: Point) {
-    if (activeTool !== "select") return null;
+    if (activeTool !== "select" || selectedObjectIds.length > 1) return null;
     for (const object of [...document.objects].reverse()) {
       if (object.visible === false || culledObjectIds.has(object.id) || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
       const angle = (-object.rotation * Math.PI) / 180;
@@ -640,6 +642,10 @@ export default function CanvasViewport({
     const hitObject = findObjectAtPoint(projectPosition);
     const hitVertex = findVertexAtPoint(projectPosition);
     logPointerHitDetection("pointerdown:manual-hit", interactionTool, projectPosition, hitObject?.id ?? null, (event.target as HTMLElement).tagName);
+    if (interactionTool === "select" && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+      onSelect(hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null, true);
+      return;
+    }
     if (interactionTool === "road" || interactionTool === "river" || interactionTool === "region") {
       updateDraftGeometry(interactionTool, projectPosition, false);
     }
@@ -668,7 +674,7 @@ export default function CanvasViewport({
         active: true,
       });
     }
-    if (interactionTool === "select") onSelect(hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null);
+    if (interactionTool === "select" && !(selectedObjectIds.length > 1 && hitObject && selectedObjectIds.includes(hitObject.id))) onSelect(hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null);
     if (interactionTool === "pan") setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -853,6 +859,8 @@ export default function CanvasViewport({
         x: interaction.origin.x + (position.x - interaction.start.x) / (interaction.cameraOrigin?.scale ?? camera.scale),
         y: interaction.origin.y + (position.y - interaction.start.y) / (interaction.cameraOrigin?.scale ?? camera.scale),
       });
+    } else if (interaction.tool === "select" && interaction.objectId && !interaction.moved && selectedObjectIds.length > 1) {
+      onSelect(interaction.objectId);
     } else if (interaction.tool === "select" && !interaction.objectId && !interaction.moved) {
       onSelect(null);
     }
@@ -929,6 +937,7 @@ export default function CanvasViewport({
       onContextMenu={(event) => event.preventDefault()}
       onAuxClick={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
+        if (activeTool === "select" && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
         if (activeTool === "road" || activeTool === "river") {
           event.preventDefault();
           const draft = draftGeometryRef.current;
@@ -998,18 +1007,23 @@ export default function CanvasViewport({
           <Layer>
             <Group ref={worldGroupRef} x={camera.x} y={camera.y} scaleX={camera.scale} scaleY={camera.scale}>
               {renderObjects.map((object) => {
+              const draggedObject = dragPreview && document.objects.find((item) => item.id === dragPreview.objectId);
+              const groupOffset = draggedObject && selectedObjectIds.length > 1 && selectedObjectIds.includes(draggedObject.id) && selectedObjectIds.includes(object.id) && !object.locked
+                ? { x: dragPreview.position.x - draggedObject.position.x, y: dragPreview.position.y - draggedObject.position.y }
+                : null;
+              const previewPosition = groupOffset ? { x: object.position.x + groupOffset.x, y: object.position.y + groupOffset.y } : dragPreview?.objectId === object.id ? dragPreview.position : null;
               if (object.type === "image") {
-                const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
+                const position = previewPosition ?? object.position;
                 const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} visible={!culledObjectIds.has(object.id)} camera={camera} viewport={size} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectIds.includes(object.id)} visible={!culledObjectIds.has(object.id)} camera={camera} viewport={size} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
-                const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
+                const position = previewPosition ?? object.position;
                 const points = object.points.map((point, index) => {
                   const preview = vertexPreview?.objectId === object.id && vertexPreview.index === index ? vertexPreview.point : point;
                   return [preview.x, preview.y];
                 }).flat();
-                const selected = selectedObjectId === object.id;
+                const selected = selectedObjectIds.includes(object.id);
                 const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
                 if (culledObjectIds.has(object.id)) {
                   return <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation} visible={false}>
@@ -1077,7 +1091,7 @@ export default function CanvasViewport({
                         {selected && <SelectionOutline points={pathPoints} smoothness={smoothness} position={position} rotation={object.rotation} camera={camera} viewport={size} />}
                       </>
                     )}
-                    {selected && object.points.map((point, index) => {
+                    {selected && selectedObjectIds.length === 1 && object.points.map((point, index) => {
                       const preview = vertexPreview?.objectId === object.id && vertexPreview.index === index ? vertexPreview.point : point;
                       return (
                         <Group key={`vertex-${index}`} x={preview.x} y={preview.y}>
@@ -1099,10 +1113,10 @@ export default function CanvasViewport({
               const padding = getLabelPadding(style.fontSize);
               const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
               const { backgroundX, backgroundWidth, edgeWidth, hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
-              const selected = selectedObjectId === object.id;
+              const selected = selectedObjectIds.includes(object.id);
               const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 2 * padding);
-              const position = dragPreview?.objectId === object.id ? dragPreview.position : labelPosition;
+              const position = previewPosition ?? labelPosition;
               const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
               const textScale = getLabelTextScale(style.fontSize);
               const letterSpacing = getLabelLetterSpacing(style.fontSize, style.letterSpacing) / textScale;
@@ -1197,7 +1211,7 @@ export default function CanvasViewport({
                     />
                   )}
                   </Group>
-                  {selected && leaderEnd && <Circle x={leaderEnd.x} y={leaderEnd.y} radius={5 / camera.scale} fill="#c3e276" stroke="#18211d" strokeWidth={1.5 / camera.scale} listening={false} />}
+                  {selected && selectedObjectIds.length === 1 && leaderEnd && <Circle x={leaderEnd.x} y={leaderEnd.y} radius={5 / camera.scale} fill="#c3e276" stroke="#18211d" strokeWidth={1.5 / camera.scale} listening={false} />}
                 </Group>
               );
               })}

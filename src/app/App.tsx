@@ -128,7 +128,9 @@ export default function App() {
   const [numericPreview, setNumericPreview] = useState<typeof document | null>(null);
   const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [selectedObjectIds, setSelectedObjectIds] = useState<string[]>([]);
+  const selectedObjectId = selectedObjectIds.length === 1 ? selectedObjectIds[0] : null;
+  const setSelectedObjectId = (objectId: string | null) => setSelectedObjectIds(objectId ? [objectId] : []);
   const [culledObjectIds, setCulledObjectIds] = useState<Set<string>>(() => new Set());
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
   const [propertySearchQuery, setPropertySearchQuery] = useState("");
@@ -224,6 +226,13 @@ export default function App() {
   }, [document]);
 
   useEffect(() => {
+    setSelectedObjectIds((current) => {
+      const remaining = current.filter((id) => document.objects.some((object) => object.id === id));
+      return remaining.length === current.length ? current : remaining;
+    });
+  }, [document.objects]);
+
+  useEffect(() => {
     const referencedMasks = new Set<string>();
     for (const snapshot of [state.document, ...state.past, ...state.future]) {
       for (const object of snapshot.objects) {
@@ -269,9 +278,10 @@ export default function App() {
         }
       }
 
-      if (event.key !== "Delete" || isEditable || !selectedObjectId) return;
+      const selectedObjects = documentRef.current.objects.filter((object) => selectedObjectIds.includes(object.id));
+      if (event.key !== "Delete" || isEditable || selectedObjects.length === 0) return;
       event.preventDefault();
-      dispatch({ type: "execute", command: { type: "object.remove", objectId: selectedObjectId } });
+      dispatch({ type: "execute", command: { type: "batch", commands: selectedObjects.map((object) => ({ type: "object.remove", objectId: object.id })) } });
       setSelectedObjectId(null);
       setTextDraft(null);
       setRotationDraft(null);
@@ -279,7 +289,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isMobileView, selectedObjectId]);
+  }, [isMobileView, selectedObjectIds]);
 
   useEffect(() => {
     if (!pendingTextFocusId || selectedLabel?.id !== pendingTextFocusId) return;
@@ -739,13 +749,16 @@ export default function App() {
     setTextDraft(null);
   }
 
-  function selectObject(objectId: string | null) {
-    if (objectId !== selectedObjectId) {
+  function selectObject(objectId: string | null, additive = false) {
+    const nextSelection = additive
+      ? objectId ? selectedObjectIds.includes(objectId) ? selectedObjectIds.filter((id) => id !== objectId) : [...selectedObjectIds, objectId] : selectedObjectIds
+      : objectId ? [objectId] : [];
+    if (nextSelection.length !== 1 || nextSelection[0] !== selectedObjectId) {
       commitTextDraft();
       commitDescriptionDraft();
       setDescriptionMode("display");
     }
-    setSelectedObjectId(objectId);
+    setSelectedObjectIds(nextSelection);
   }
 
   function updateLabelPosition(labelId: string, property: "x" | "y", rawValue: string) {
@@ -1136,6 +1149,7 @@ export default function App() {
             readOnly={isMobileView}
             fitRequest={isMobileView ? fitRequest : undefined}
             selectedObjectId={isMobileView ? null : selectedObjectId}
+            selectedObjectIds={isMobileView ? [] : selectedObjectIds}
             maskBrush={maskBrush}
             maskBusy={maskBusy}
             onPaintMask={commitMaskStroke}
@@ -1149,7 +1163,13 @@ export default function App() {
             onCreateEmpty={createEmpty}
             onCreatePath={createPath}
             onCreateArea={createRegion}
-            onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
+            onMoveObject={(objectId, position) => {
+              const origin = document.objects.find((object) => object.id === objectId);
+              if (!origin) return;
+              const delta = { x: position.x - origin.position.x, y: position.y - origin.position.y };
+              const objects = selectedObjectIds.includes(objectId) ? document.objects.filter((object) => selectedObjectIds.includes(object.id) && !object.locked) : [origin];
+              execute({ type: "batch", commands: objects.map((object) => ({ type: "object.update", objectId: object.id, updates: { position: { x: object.position.x + delta.x, y: object.position.y + delta.y } } })) });
+            }}
             onUpdateObjectPoints={(objectId, points) => execute({ type: "object.update", objectId, updates: { points } })}
             onUpdateLabelLeaderEnd={updateLabelLeaderEnd}
             onCameraChange={setCamera}
@@ -1180,7 +1200,7 @@ export default function App() {
                     const objectId = node?.properties["data-object-id"];
                     return typeof objectId === "string" ? <a {...props} onClick={(event) => { event.preventDefault(); selectObject(objectId); }}>{children}</a> : <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
                   }, img: ({ alt }) => <span>{alt}</span> }}>{selectedObject.description}</ReactMarkdown> : <p className="description-empty">No description</p>}</div>}
-              </> : <p className="description-empty">No object selected</p>}
+              </> : <p className="description-empty">{selectedObjectIds.length > 1 ? `${selectedObjectIds.length} objects selected` : "No object selected"}</p>}
             </section>
           )}
           {!isMobileView && activeTool === "mask" && selectedImage && (
@@ -1265,11 +1285,11 @@ export default function App() {
                           }}
                         >
                           <button
-                            className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
+                            className={`object-row ${selectedObjectIds.includes(object.id) ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
                             type="button"
                             aria-label={`${name}, ${object.type}, ${layer.name}`}
                             aria-description={culledObjectIds.has(object.id) ? "Culled at current view" : undefined}
-                            aria-pressed={selectedObjectId === object.id}
+                            aria-pressed={selectedObjectIds.includes(object.id)}
                             draggable
                             title="Drag to reorder within this layer"
                             onDragStart={(event) => {
@@ -1278,11 +1298,12 @@ export default function App() {
                               event.dataTransfer.setData("text/plain", object.id);
                             }}
                             onDragEnd={() => { draggedObject.current = null; setObjectDropTarget(null); }}
-                            onClick={() => {
+                            onClick={(event) => {
                               setActiveTool("select");
-                              selectObject(object.id);
+                              selectObject(object.id, event.ctrlKey || event.metaKey || event.shiftKey);
                             }}
-                            onDoubleClick={() => {
+                            onDoubleClick={(event) => {
+                              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
                               setActiveTool("select");
                               selectObject(object.id);
                               focusRequestSequence.current += 1;
@@ -1480,8 +1501,11 @@ export default function App() {
             ) : !selectedObject ? (
               <div className="empty-properties">
                 <span className="empty-ring"><MousePointer2 size={16} /></span>
-                <strong>Nothing selected</strong>
-                <span>Select an object to inspect its properties.</span>
+                <strong>{selectedObjectIds.length > 1 ? `${selectedObjectIds.length} objects selected` : "Nothing selected"}</strong>
+                {selectedObjectIds.length > 1 ? <button className="delete-object" type="button" onClick={() => {
+                  execute({ type: "batch", commands: document.objects.filter((object) => selectedObjectIds.includes(object.id)).map((object) => ({ type: "object.remove", objectId: object.id })) });
+                  setSelectedObjectId(null);
+                }}><Trash2 size={14} />Delete selected objects</button> : <span>Select an object to inspect its properties.</span>}
               </div>
             ) : null}
             </PropertyResults>
