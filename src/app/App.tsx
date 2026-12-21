@@ -1170,7 +1170,6 @@ export default function App() {
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
                             {culledObjectIds.has(object.id) && <span className="object-culling-indicator" title="Culled at current zoom" aria-hidden="true"><ZoomOut size={13} /></span>}
-                            <span className="object-row-type">{object.type}</span>
                           </button>
                           <button
                             className="small-icon-button object-visibility-button"
