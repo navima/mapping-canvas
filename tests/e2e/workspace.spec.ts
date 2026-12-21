@@ -24,6 +24,14 @@ function imageEncodingCounts(page: Page) {
   return page.evaluate(() => (window as unknown as { imageEncodingCounts: { workers: number; blobs: number } }).imageEncodingCounts);
 }
 
+function canvasCamera(page: Page) {
+  return page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ x: () => number; y: () => number; scaleX: () => number }> }> } }).Konva;
+    const world = konva.stages[0].find("Group")[0];
+    return { x: world.x(), y: world.y(), scale: world.scaleX() };
+  });
+}
+
 test("edits, renders, undoes and saves object descriptions", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Open description" }).click();
@@ -93,9 +101,20 @@ test("shows and updates containing areas in object descriptions", async ({ page 
   await expect(hierarchy).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(hierarchy.getByRole("button")).toHaveText(["Outer", "Inner"]);
+  const previousView = await canvasCamera(page);
   await hierarchy.getByRole("button", { name: "Inner" }).click();
   await expect(panel.locator(".description-heading h2")).toHaveText("Inner");
   await expect(hierarchy.getByRole("button")).toHaveText(["Outer"]);
+  await expect.poll(() => canvasCamera(page)).not.toEqual(previousView);
+  const focusedView = await canvasCamera(page);
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(panel.locator(".description-heading h2")).toHaveText("Empty 1");
+  await expect.poll(() => canvasCamera(page)).toEqual(previousView);
+  await canvas.dispatchEvent("mousedown", { button: 4 });
+  await expect(panel.locator(".description-heading h2")).toHaveText("Inner");
+  await expect.poll(() => canvasCamera(page)).toEqual(focusedView);
+  await page.getByRole("button", { name: "Inner, area, Labels" }).dblclick();
+  await expect.poll(() => canvasCamera(page)).toEqual(focusedView);
 });
 
 test("keeps descriptions with their objects and restores an editing draft", async ({ page }) => {
@@ -141,6 +160,10 @@ test("description object links select the named object", async ({ page }) => {
     await canvas.click({ position: { x: 350 + index * 100, y: 200 } });
     await page.getByRole("textbox", { name: "Label text" }).fill(name);
     await page.getByRole("textbox", { name: "Label text" }).blur();
+    if (name === "Harbor") {
+      await page.getByRole("spinbutton", { name: "Position X" }).fill("5000");
+      await page.getByRole("spinbutton", { name: "Position X" }).blur();
+    }
   }
   await page.getByRole("button", { name: "Open description" }).click();
   const panel = page.getByRole("region", { name: "Object description" });
@@ -153,8 +176,20 @@ test("description object links select the named object", async ({ page }) => {
   await expect(panel.getByRole("link", { name: "External" })).toHaveAttribute("href", "https://example.com");
   await page.getByRole("button", { name: "Open objects search" }).click();
   await page.getByRole("searchbox", { name: "Search objects" }).fill("Castle");
+  const castleView = await canvasCamera(page);
   await panel.getByRole("link", { name: "harbor" }).click();
   await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Harbor");
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+  const harborView = await canvasCamera(page);
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Castle");
+  await expect.poll(() => canvasCamera(page)).toEqual(castleView);
+  await canvas.dispatchEvent("mousedown", { button: 4 });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Harbor");
+  await expect.poll(() => canvasCamera(page)).toEqual(harborView);
   await page.getByRole("textbox", { name: "Label text" }).fill("Port");
   await page.getByRole("textbox", { name: "Label text" }).blur();
   await page.getByRole("button", { name: "Castle, label, Labels" }).click();
@@ -164,6 +199,126 @@ test("description object links select the named object", async ({ page }) => {
   await page.getByRole("button", { name: "Port, label, Labels" }).click();
   await expect(page.getByRole("button", { name: "Port, label, Labels" })).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByText("No description")).toBeVisible();
+});
+
+test("mouse back and forward navigate selection history", async ({ page, browserName }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [index, name] of ["First", "Second", "Third"].entries()) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 300 + index * 100, y: 200 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  const navigate = async (button: number) => {
+    const prevented = await canvas.evaluate((element, mouseButton) => {
+      const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: mouseButton });
+      element.dispatchEvent(down);
+      const up = new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: mouseButton });
+      element.dispatchEvent(up);
+      const auxiliary = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: mouseButton });
+      element.dispatchEvent(auxiliary);
+      return [down.defaultPrevented, up.defaultPrevented, auxiliary.defaultPrevented];
+    }, button);
+    expect(prevented).toEqual([true, true, true]);
+  };
+  const selected = page.getByRole("textbox", { name: "Label text" });
+  if (browserName === "chromium") {
+    const session = await page.context().newCDPSession(page);
+    const bounds = (await canvas.boundingBox())!;
+    const position = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    for (const [button, buttons, expected] of [["back", 8, "Second"], ["forward", 16, "Third"]] as const) {
+      await session.send("Input.dispatchMouseEvent", { type: "mousePressed", ...position, button, buttons, clickCount: 1 });
+      await session.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...position, button, buttons: 0, clickCount: 1 });
+      await expect(selected).toHaveValue(expected);
+    }
+    await session.detach();
+  }
+  await navigate(3);
+  await expect(selected).toHaveValue("Second");
+  await navigate(3);
+  await expect(selected).toHaveValue("First");
+  await navigate(4);
+  await expect(selected).toHaveValue("Second");
+  await page.getByRole("button", { name: "First, label, Labels" }).click();
+  await navigate(4);
+  await expect(selected).toHaveValue("First");
+  await navigate(3);
+  await expect(selected).toHaveValue("Second");
+  await page.getByRole("button", { name: "Delete selected object" }).click();
+  await navigate(3);
+  await expect(selected).toHaveValue("First");
+  await navigate(4);
+  await expect(selected).toHaveValue("First");
+});
+
+test("selection history restores the camera position and zoom when leaving each selection", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [index, name] of ["First", "Second"].entries()) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 300 + index * 100, y: 200 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  const camera = () => canvasCamera(page);
+  const changeCamera = async (delta: number, x: number, y: number) => {
+    const bounds = (await canvas.boundingBox())!;
+    await page.mouse.move(bounds.x + 450, bounds.y + 300);
+    const previousScale = await canvasScale(page);
+    await page.mouse.wheel(0, delta);
+    await expect.poll(() => canvasScale(page)).not.toBe(previousScale);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(bounds.x + 450 + x, bounds.y + 300 + y);
+    await page.mouse.up({ button: "right" });
+  };
+  await page.getByRole("button", { name: "First, label, Labels" }).click();
+  await changeCamera(-250, 70, 40);
+  const firstView = await camera();
+  await page.getByRole("button", { name: "Second, label, Labels" }).click();
+  await changeCamera(400, -35, 60);
+  const secondView = await camera();
+  expect(secondView).not.toEqual(firstView);
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("First");
+  await expect.poll(camera).toEqual(firstView);
+  await changeCamera(-150, 25, -30);
+  const updatedFirstView = await camera();
+  await canvas.dispatchEvent("mousedown", { button: 4 });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Second");
+  await expect.poll(camera).toEqual(secondView);
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect.poll(camera).toEqual(updatedFirstView);
+});
+
+test("selection history restores multiple objects and resets when loading a project", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  for (const [index, name] of ["First", "Second"].entries()) {
+    await page.getByRole("button", { name: "Add label" }).click();
+    await canvas.click({ position: { x: 300 + index * 100, y: 200 } });
+    await page.getByRole("textbox", { name: "Label text" }).fill(name);
+    await page.getByRole("textbox", { name: "Label text" }).blur();
+  }
+  const first = page.getByRole("button", { name: "First, label, Labels" });
+  const second = page.getByRole("button", { name: "Second, label, Labels" });
+  await first.click({ modifiers: ["Control"] });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await canvas.dispatchEvent("mousedown", { button: 4 });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const projectPath = await (await download).path();
+  await page.getByLabel("Open project file").setInputFiles({ name: "history.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
+  await first.click();
+  await canvas.dispatchEvent("mousedown", { button: 3 });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "false");
 });
 
 test("creates positioned empty objects with linkable descriptions", async ({ page }) => {

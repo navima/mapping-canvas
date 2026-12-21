@@ -129,6 +129,7 @@ export default function App() {
   const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectIds, setSelectedObjectIds] = useState<string[]>([]);
+  const selectionHistory = useRef<{ entries: { objectIds: string[]; camera: CameraTransform }[]; index: number }>({ entries: [], index: -1 });
   const selectedObjectId = selectedObjectIds.length === 1 ? selectedObjectIds[0] : null;
   const setSelectedObjectId = (objectId: string | null) => setSelectedObjectIds(objectId ? [objectId] : []);
   const [culledObjectIds, setCulledObjectIds] = useState<Set<string>>(() => new Set());
@@ -242,6 +243,23 @@ export default function App() {
       return remaining.length === current.length ? current : remaining;
     });
   }, [document.objects]);
+
+  useEffect(() => {
+    if (selectedObjectIds.length === 0 || selectedObjectIds.some((id) => !document.objects.some((object) => object.id === id))) return;
+    const history = selectionHistory.current;
+    const current = history.entries[history.index];
+    if (current && current.objectIds.length === selectedObjectIds.length && current.objectIds.every((id, index) => id === selectedObjectIds[index])) return;
+    history.entries = [...history.entries.slice(0, history.index + 1), { objectIds: selectedObjectIds, camera }];
+    history.index = history.entries.length - 1;
+  }, [selectedObjectIds, document.objects, camera]);
+
+  useEffect(() => {
+    const history = selectionHistory.current;
+    const current = history.entries[history.index];
+    if (current && current.objectIds.length === selectedObjectIds.length && current.objectIds.every((id, index) => id === selectedObjectIds[index])) {
+      current.camera = camera;
+    }
+  }, [camera, selectedObjectIds]);
 
   useEffect(() => {
     const referencedMasks = new Set<string>();
@@ -549,6 +567,7 @@ export default function App() {
         image: loadedDocument.layers[0].id,
         label: loadedDocument.layers[loadedDocument.layers.length - 1].id,
       };
+      selectionHistory.current = { entries: [], index: -1 };
       setSelectedObjectId(null);
       setDescriptionMode("display");
       setTextDraft(null);
@@ -760,16 +779,41 @@ export default function App() {
     setTextDraft(null);
   }
 
-  function selectObject(objectId: string | null, additive = false) {
-    const nextSelection = additive
-      ? objectId ? selectedObjectIds.includes(objectId) ? selectedObjectIds.filter((id) => id !== objectId) : [...selectedObjectIds, objectId] : selectedObjectIds
-      : objectId ? [objectId] : [];
+  function applySelection(nextSelection: string[]) {
     if (nextSelection.length !== 1 || nextSelection[0] !== selectedObjectId) {
       commitTextDraft();
       commitDescriptionDraft();
       setDescriptionMode("display");
     }
     setSelectedObjectIds(nextSelection);
+  }
+
+  function selectObject(objectId: string | null, additive = false) {
+    const nextSelection = additive
+      ? objectId ? selectedObjectIds.includes(objectId) ? selectedObjectIds.filter((id) => id !== objectId) : [...selectedObjectIds, objectId] : selectedObjectIds
+      : objectId ? [objectId] : [];
+    applySelection(nextSelection);
+  }
+
+  function focusObject(objectId: string) {
+    focusRequestSequence.current += 1;
+    setFocusRequest({ objectId, requestId: focusRequestSequence.current });
+  }
+
+  function navigateSelection(direction: -1 | 1) {
+    const history = selectionHistory.current;
+    for (let index = history.index + direction; index >= 0 && index < history.entries.length; index += direction) {
+      const entry = history.entries[index];
+      const selection = entry.objectIds.filter((id) => document.objects.some((object) => object.id === id));
+      if (selection.length === 0) continue;
+      const current = history.entries[history.index];
+      if (current && current.objectIds.length === selectedObjectIds.length && current.objectIds.every((id, selectionIndex) => id === selectedObjectIds[selectionIndex])) current.camera = camera;
+      history.index = index;
+      entry.objectIds = selection;
+      applySelection(selection);
+      setCamera(entry.camera);
+      return;
+    }
   }
 
   function updateLabelPosition(labelId: string, property: "x" | "y", rawValue: string) {
@@ -1042,7 +1086,7 @@ export default function App() {
   if (isRestoringProject) return <main className="workspace" aria-busy="true">Restoring project...</main>;
 
   return (
-    <NumericDragProvider value={{ preview: (update) => { setNumericPreview(null); isNumericPreview.current = true; try { update(); } finally { isNumericPreview.current = false; } }, clear: () => setNumericPreview(null) }}><main className="workspace">
+    <NumericDragProvider value={{ preview: (update) => { setNumericPreview(null); isNumericPreview.current = true; try { update(); } finally { isNumericPreview.current = false; } }, clear: () => setNumericPreview(null) }}><main className="workspace" onMouseDownCapture={(event) => { if (!isMobileView && (event.button === 3 || event.button === 4)) { event.preventDefault(); navigateSelection(event.button === 3 ? -1 : 1); } }} onMouseUpCapture={(event) => { if (!isMobileView && (event.button === 3 || event.button === 4)) event.preventDefault(); }} onAuxClickCapture={(event) => { if (!isMobileView && (event.button === 3 || event.button === 4)) event.preventDefault(); }}>
       <header className="topbar">
         <a className="brand" href="#workspace" aria-label="Mapping Canvas home">
           <span className="brand-icon"><Compass size={18} strokeWidth={1.8} /></span>
@@ -1207,12 +1251,12 @@ export default function App() {
               </div>
               {selectedObject ? <>
                 {containingAreas.length > 0 && <nav className="area-hierarchy" aria-label="Containing areas">
-                  {containingAreas.map((area, index) => <span key={area.id}>{index > 0 && <ChevronRight size={12} aria-hidden="true" />}<button type="button" onClick={() => selectObject(area.id)}>{area.name}</button></span>)}
+                  {containingAreas.map((area, index) => <span key={area.id}>{index > 0 && <ChevronRight size={12} aria-hidden="true" />}<button type="button" onClick={() => { selectObject(area.id); focusObject(area.id); }}>{area.name}</button></span>)}
                 </nav>}
                 {descriptionMode === "edit" ? <textarea autoFocus aria-label="Description markdown" value={descriptionDraft?.objectId === selectedObject.id ? descriptionDraft.text : selectedObject.description ?? ""} onChange={(event) => { const draft = { objectId: selectedObject.id, text: event.currentTarget.value }; descriptionDraftRef.current = draft; setDescriptionDraft(draft); }} onBlur={() => { commitDescriptionDraft(); setDescriptionMode("display"); }} /> :
                   <div className="description-content">{selectedObject.description ? <ReactMarkdown skipHtml remarkPlugins={[objectLinkPlugin(descriptionObjectNames)]} components={{ a: ({ children, node, ...props }) => {
                     const objectId = node?.properties["data-object-id"];
-                    return typeof objectId === "string" ? <a {...props} onClick={(event) => { event.preventDefault(); selectObject(objectId); }}>{children}</a> : <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
+                    return typeof objectId === "string" ? <a {...props} onClick={(event) => { event.preventDefault(); selectObject(objectId); focusObject(objectId); }}>{children}</a> : <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
                   }, img: ({ alt }) => <span>{alt}</span> }}>{selectedObject.description}</ReactMarkdown> : <p className="description-empty">No description</p>}</div>}
               </> : <p className="description-empty">{selectedObjectIds.length > 1 ? `${selectedObjectIds.length} objects selected` : "No object selected"}</p>}
             </section>
@@ -1320,8 +1364,7 @@ export default function App() {
                               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
                               setActiveTool("select");
                               selectObject(object.id);
-                              focusRequestSequence.current += 1;
-                              setFocusRequest({ objectId: object.id, requestId: focusRequestSequence.current });
+                              focusObject(object.id);
                             }}
                           >
                             <GripVertical className="object-drag-handle" size={14} aria-hidden="true" />
