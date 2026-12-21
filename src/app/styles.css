@@ -169,6 +169,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .empty-properties > span:last-child { max-width: 165px; font-size: 10px; line-height: 1.5; }
 .properties-form { display: flex; flex-direction: column; gap: 12px; }
 .property-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.region-fill-row { display: grid; grid-template-columns: minmax(0, 1fr) 27px; align-items: end; gap: 4px; }
 .image-scale-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px; align-items: end; }
 .image-ratio-toggle { width: 30px; height: 30px; display: grid; place-items: center; color: #a7b3aa; border: 1px solid #3c4941; border-radius: 4px; background: #202b25; cursor: pointer; }
 .image-ratio-toggle:hover { color: #e2e9e2; background: #29352e; }

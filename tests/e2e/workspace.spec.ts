@@ -1057,6 +1057,23 @@ test("clicks through areas only when their zoom fade reaches zero", async ({ pag
   await expect(page.getByText("Nothing selected")).toBeVisible();
 });
 
+test("randomizes region fill as an undoable edit", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  const fill = page.getByLabel("Region fill", { exact: true });
+  const original = await fill.inputValue();
+  await page.getByRole("button", { name: "Randomize region fill color" }).click();
+  const randomized = await fill.inputValue();
+  expect(randomized).toMatch(/^#[0-9a-f]{6}$/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(fill).toHaveValue(original);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(fill).toHaveValue(randomized);
+});
+
 test("renders screen-scaled stripes for areas", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

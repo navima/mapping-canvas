@@ -1,7 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Root } from "mdast";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, Ghost, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Dices, Eraser, Eye, EyeOff, FileText, FolderOpen, Ghost, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import { maximumCameraScale, minimumCameraScale, type CameraTransform } from "../canvas/camera";
@@ -1571,7 +1571,10 @@ export default function App() {
                   <NumericInput label="X" aria-label="Region position X" step="1" value={selectedArea.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, x: Number(event.currentTarget.value) } } })} />
                   <NumericInput label="Y" aria-label="Region position Y" step="1" value={selectedArea.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { position: { ...selectedArea.position, y: Number(event.currentTarget.value) } } })} />
                 </div>
-                <ColorInput label="Fill" aria-label="Region fill" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} />
+                <div className="region-fill-row">
+                  <ColorInput label="Fill" aria-label="Region fill" value={selectedArea.fill} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: event.currentTarget.value } })} />
+                  <button className="style-reset" type="button" title="Randomize region fill color" aria-label="Randomize region fill color" onClick={() => execute({ type: "object.update", objectId: selectedArea.id, updates: { fill: `#${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, "0")}` } })}><Dices size={14} /></button>
+                </div>
                 <DropdownInput label="Fill pattern" aria-label="Region fill pattern" value={selectedArea.fillPattern} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { fillPattern: event.currentTarget.value === "stripes" ? "stripes" : "solid" } })}><option value="solid">Solid</option><option value="stripes">Stripes</option></DropdownInput>
                 <ColorInput label="Outline" aria-label="Region outline" value={selectedArea.outline} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { outline: event.currentTarget.value } })} />
                 <SliderInput label="Fill opacity (%)" aria-label="Region fill opacity" min="0" max="1" step="0.01" displayScale={100} value={selectedArea.opacity} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { opacity: Number(event.currentTarget.value) } })} />
