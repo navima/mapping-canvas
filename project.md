@@ -18,7 +18,7 @@ The interface is an editing workspace: a canvas with selectable tools, a layer p
 
 ## Canvas Objects
 
-The MVP has four object types:
+The MVP has five object types:
 
 | Type | Purpose | Core properties |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ The MVP has four object types:
 | Label | Name a town, landmark, or other place | Text, position, rotation, typography, color, alignment |
 | Area | Draw a filled region or border | Closed vector geometry, position, rotation, fill, outline |
 | Path | Draw a road, route, or other line | Vector geometry, position, rotation, stroke, width, opacity, dash style, optional path-aligned label |
+| Empty | Keep a non-rendering reference point for notes and links | Position, description |
 
 Every object has a stable identity, a type, a position, a rotation, an editable z-order within its layer, and membership in exactly one layer. Geometry-based objects store their vector geometry in object-local coordinates and use the object's position and rotation as a transform. Image dimensions and vector geometry must have defined editing controls in the property window.
 
@@ -37,6 +38,7 @@ Provide selectable tools for:
 
 - Selecting and transforming existing objects.
 - Placing labels and adding images by dragging image files onto the canvas.
+- Placing non-rendering empty reference points.
 - Drawing areas and paths.
 - Calibrating project scale.
 - Measuring distance.

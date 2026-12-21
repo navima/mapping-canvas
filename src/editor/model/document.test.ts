@@ -4,6 +4,25 @@ import { createProject } from "./createProject";
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("preserves empty objects, positions, and descriptions", () => {
+    const project = createProject();
+    const empty = {
+      id: "empty-object",
+      type: "empty" as const,
+      layerId: project.layers[0].id,
+      position: { x: 24, y: -16 },
+      rotation: 0,
+      zOrder: 0,
+      styleOverrides: {},
+      description: "Linked reference",
+    };
+    const parsed = parseProjectDocument({ ...project, objects: [empty] });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(parsed))).objects[0]).toMatchObject(empty);
+
+    const moved = applyCommand(parsed, { type: "object.update", objectId: empty.id, updates: { position: { x: 32, y: -8 } } });
+    expect(moved.objects[0]).toMatchObject({ type: "empty", position: { x: 32, y: -8 }, description: "Linked reference" });
+  });
+
   it("preserves and validates optional object descriptions", () => {
     const project = createProject();
     const label = { id: "description-label", type: "label" as const, layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Town", fontSize: 16, color: "#000000", alignment: "left" as const };

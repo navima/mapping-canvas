@@ -101,11 +101,16 @@ const pathSchema = objectBaseSchema.extend({
   opacity: z.number().min(0).max(1).finite().default(1),
 });
 
+const emptySchema = objectBaseSchema.extend({
+  type: z.literal("empty"),
+});
+
 const canvasObjectSchema = z.discriminatedUnion("type", [
   imageSchema,
   labelSchema,
   areaSchema,
   pathSchema,
+  emptySchema,
 ]);
 
 const layerSchema = z.object({
@@ -250,6 +255,7 @@ export type CanvasObject = z.infer<typeof canvasObjectSchema>;
 export type ImageObject = z.infer<typeof imageSchema>;
 export type AreaObject = z.infer<typeof areaSchema>;
 export type PathObject = z.infer<typeof pathSchema>;
+export type EmptyObject = z.infer<typeof emptySchema>;
 export type PathKind = PathObject["kind"];
 export type AreaKind = AreaObject["kind"];
 export type ProjectAsset = z.infer<typeof assetSchema>;

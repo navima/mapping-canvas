@@ -144,7 +144,7 @@ function LabelBackgroundPattern({ background, assetStore, x, width, height, font
   );
 }
 
-type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure" | "mask";
+type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 type PointerInteraction = {
   pointerId: number;
   tool: Tool;
@@ -236,6 +236,7 @@ type CanvasViewportProps = {
   onSelect: (objectId: string | null) => void;
   onFocusLabel: (objectId: string) => void;
   onCreateLabel: (position: Point) => void;
+  onCreateEmpty: (position: Point) => void;
   onCreatePath: (kind: "road" | "river", points: Point[]) => void;
   onCreateArea: (points: Point[]) => void;
   onMoveObject: (objectId: string, position: Point) => void;
@@ -265,6 +266,7 @@ export default function CanvasViewport({
   onSelect,
   onFocusLabel,
   onCreateLabel,
+  onCreateEmpty,
   onCreatePath,
   onCreateArea,
   onMoveObject,
@@ -790,6 +792,8 @@ export default function CanvasViewport({
       });
     } else if (interaction.tool === "label" && !interaction.moved) {
       onCreateLabel(toProjectPosition(position));
+    } else if (interaction.tool === "empty" && !interaction.moved) {
+      onCreateEmpty(toProjectPosition(position));
     } else if (interaction.tool === "select" && interaction.objectId && interaction.vertexIndex !== null && interaction.moved) {
       const object = document.objects.find((item) => item.id === interaction.objectId);
       if (object && (object.type === "path" || object.type === "area") && vertexPreview?.objectId === object.id) {
@@ -1031,6 +1035,9 @@ export default function CanvasViewport({
                     })}
                   </Group>
                 );
+              }
+              if (object.type === "empty") {
+                return <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={object.position.x} y={object.position.y} listening={false} />;
               }
               if (object.type !== "label") return null;
               const text = draftText?.objectId === object.id ? draftText.text : object.text;

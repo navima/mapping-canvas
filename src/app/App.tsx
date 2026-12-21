@@ -1,7 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Root } from "mdast";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, CircleDot, Compass, Eraser, Eye, EyeOff, FileText, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Pencil, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
@@ -18,7 +18,7 @@ import { readProjectArchive, writeProjectArchive } from "../project-file/archive
 import { readLocalProject, saveLocalProject } from "../project-file/localProject";
 import { CheckboxInput, ChooserInput, ColorInput, DropdownInput, MultilineInput, NumericDragProvider, NumericInput, SliderInput, TextInput } from "./PropertyInputs";
 
-type Tool = "select" | "label" | "road" | "river" | "region" | "pan" | "measure" | "mask";
+type Tool = "select" | "label" | "empty" | "road" | "river" | "region" | "pan" | "measure" | "mask";
 const mobileViewQuery = "(max-width: 700px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)";
 const maxRemoteProjectSize = 100 * 1024 * 1024;
 
@@ -81,6 +81,7 @@ function ObjectTypeIcon({ type }: { type: CanvasObject["type"] }) {
   if (type === "image") return <ImageIcon size={14} />;
   if (type === "label") return <Type size={14} />;
   if (type === "area") return <Shapes size={14} />;
+  if (type === "empty") return <CircleDot size={14} />;
   return <Route size={14} />;
 }
 
@@ -187,7 +188,7 @@ export default function App() {
   const selectedAreaLabelStyle = selectedArea ? resolveAreaLabelStyle(document, selectedArea) : null;
   const normalizedObjectSearch = objectSearchQuery.trim().toLocaleLowerCase();
   const allObjectGroups = [...document.layers].reverse().map((layer) => {
-    const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0 };
+    const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0, empty: 0 };
     const objects = document.objects
       .filter((object) => object.layerId === layer.id)
       .sort((left, right) => right.zOrder - left.zOrder)
@@ -344,6 +345,26 @@ export default function App() {
     };
     execute({ type: "object.add", object: label });
     setSelectedObjectId(label.id);
+    setDescriptionMode("display");
+  }
+
+  function createEmpty(position: Point) {
+    commitTextDraft();
+    const layer = document.layers.find((item) => item.id === defaultLayers.current.label) ?? document.layers[document.layers.length - 1];
+    const topZOrder = document.objects
+      .filter((object) => object.layerId === layer.id)
+      .reduce((highest, object) => Math.max(highest, object.zOrder), -1);
+    const empty: CanvasObject = {
+      id: crypto.randomUUID(),
+      type: "empty",
+      layerId: layer.id,
+      position,
+      rotation: 0,
+      zOrder: topZOrder + 1,
+      styleOverrides: {},
+    };
+    execute({ type: "object.add", object: empty });
+    setSelectedObjectId(empty.id);
     setDescriptionMode("display");
   }
 
@@ -1070,6 +1091,9 @@ export default function App() {
             <button className={`tool-button ${activeTool === "label" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("label")} title="Add label" aria-label="Add label" aria-pressed={activeTool === "label"}>
               <Type size={18} />
             </button>
+            <button className={`tool-button ${activeTool === "empty" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("empty")} title="Add empty object" aria-label="Add empty object" aria-pressed={activeTool === "empty"}>
+              <CircleDot size={18} />
+            </button>
             <button className={`tool-button ${activeTool === "road" ? "is-active" : ""}`} type="button" onClick={() => setActiveTool("road")} title="Draw road" aria-label="Draw road" aria-pressed={activeTool === "road"}>
               <Route size={18} />
             </button>
@@ -1122,6 +1146,7 @@ export default function App() {
             onSelect={selectObject}
             onFocusLabel={setPendingTextFocusId}
             onCreateLabel={createLabel}
+            onCreateEmpty={createEmpty}
             onCreatePath={createPath}
             onCreateArea={createRegion}
             onMoveObject={(objectId, position) => execute({ type: "object.update", objectId, updates: { position } })}
@@ -1443,6 +1468,14 @@ export default function App() {
                 <SliderInput label="Smoothness (%)" aria-label="Region smoothness" min="0" max="1" step="0.01" displayScale={100} value={smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness} onChange={(event) => setSmoothnessDraft({ objectId: selectedArea.id, smoothness: Number(event.currentTarget.value) })} onPointerUp={commitSmoothnessDraft} onKeyUp={commitSmoothnessDraft} onBlur={commitSmoothnessDraft} />
                 <NumericInput label="Rotation" aria-label="Region rotation" step="1" value={selectedArea.rotation} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { rotation: Number(event.currentTarget.value) } })} />
                 <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedArea.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete region</button>
+              </div>
+            ) : selectedObject?.type === "empty" ? (
+              <div className="properties-form">
+                <div className="property-row">
+                  <NumericInput label="X" aria-label="Empty position X" step="1" value={selectedObject.position.x} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { position: { ...selectedObject.position, x: Number(event.currentTarget.value) } } })} />
+                  <NumericInput label="Y" aria-label="Empty position Y" step="1" value={selectedObject.position.y} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { position: { ...selectedObject.position, y: Number(event.currentTarget.value) } } })} />
+                </div>
+                <button className="delete-object" type="button" aria-label="Delete selected object" onClick={() => { execute({ type: "object.remove", objectId: selectedObject.id }); setSelectedObjectId(null); }}><Trash2 size={14} />Delete empty object</button>
               </div>
             ) : !selectedObject ? (
               <div className="empty-properties">

@@ -131,6 +131,41 @@ test("description object links select the named object", async ({ page }) => {
   await expect(panel.getByText("No description")).toBeVisible();
 });
 
+test("creates positioned empty objects with linkable descriptions", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Open description" }).click();
+  const panel = page.getByRole("region", { name: "Object description" });
+
+  await page.getByRole("button", { name: "Add empty object" }).click();
+  await canvas.click({ position: { x: 350, y: 220 } });
+  const scene = canvas.locator("canvas").first();
+  await expect.poll(() => scene.evaluate((element) => (element as HTMLCanvasElement).getContext("2d")!.getImageData(350, 220, 1, 1).data[3])).toBe(0);
+  const emptyRow = page.getByRole("button", { name: "Empty 1, empty, Labels" });
+  await expect(emptyRow).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.locator(".description-heading h2")).toHaveText("Empty 1");
+  await page.getByRole("spinbutton", { name: "Empty position X" }).fill("123");
+  await expect(page.getByRole("spinbutton", { name: "Empty position X" })).toHaveValue("123");
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  const editor = panel.getByRole("textbox", { name: "Description markdown" });
+  await editor.fill("A non-rendering reference point.");
+  await editor.blur();
+
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 480, y: 220 } });
+  const label = page.getByRole("textbox", { name: "Label text" });
+  await label.fill("Harbor");
+  await label.blur();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await editor.fill("Reference: [[Empty 1]]");
+  await editor.blur();
+  await panel.getByRole("link", { name: "Empty 1" }).click();
+
+  await expect(panel.locator(".description-heading h2")).toHaveText("Empty 1");
+  await expect(panel).toContainText("A non-rendering reference point.");
+  await expect(page.getByRole("spinbutton", { name: "Empty position X" })).toHaveValue("123");
+});
+
 test("copies the visible canvas to the clipboard", async ({ page }) => {
   await page.goto("/");
   const host = page.locator("[data-canvas-host]");
