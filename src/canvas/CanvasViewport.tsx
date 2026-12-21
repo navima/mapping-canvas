@@ -532,7 +532,8 @@ export default function CanvasViewport({
           if (localX >= 0 && localX <= object.width && localY >= 0 && localY <= object.height) return object;
         } else if (object.type === "path" || object.type === "area") {
           const screen = { x: position.x * camera.scale + camera.x, y: position.y * camera.scale + camera.y };
-          if (geometryRefs.current.get(object.id)?.intersects(screen)) return object;
+          const geometry = geometryRefs.current.get(object.id);
+          if (geometry?.listening() && geometry.intersects(screen)) return object;
         }
       }
     }
@@ -542,7 +543,7 @@ export default function CanvasViewport({
   function findVertexAtPoint(position: Point) {
     if (activeTool !== "select" || selectedObjectIds.length > 1) return null;
     for (const object of [...document.objects].reverse()) {
-      if (object.visible === false || culledObjectIds.has(object.id) || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
+      if (object.visible === false || culledObjectIds.has(object.id) || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible || !geometryRefs.current.get(object.id)?.listening()) continue;
       const angle = (-object.rotation * Math.PI) / 180;
       const deltaX = position.x - object.position.x;
       const deltaY = position.y - object.position.y;
@@ -1061,7 +1062,7 @@ export default function CanvasViewport({
                   <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation} visible={!culledObjectIds.has(object.id)}>
                     {object.type === "area" ? (
                       <>
-                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
+                        <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} listening={areaFillCoverage < areaFillFadeEndCoverage} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
                         {selected && <SelectionOutline points={areaPoints} smoothness={smoothness} closed position={position} rotation={object.rotation} camera={camera} viewport={size} />}
                         {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}

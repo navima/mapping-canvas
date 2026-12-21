@@ -705,6 +705,51 @@ test("double-clicking a region fits its world-space geometry", async ({ page }) 
   await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.min(viewport!.width * 0.8 / 140, viewport!.height * 0.8 / 120), 4);
 });
 
+test("clicks through areas only when their zoom fade reaches zero", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const center = { x: 270, y: 220 };
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: center });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Underneath");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 160 }, { x: 340, y: 160 }, { x: 340, y: 280 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 280 } });
+  const smoothness = page.getByRole("spinbutton", { name: "Region smoothness value" });
+  await smoothness.fill("0");
+  await smoothness.press("Enter");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const areaOpacity = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ closed: () => boolean; opacity: () => number }> }> } }).Konva;
+    return konva.stages[0].find("Line").find((line) => line.closed())?.opacity();
+  });
+  const bounds = await canvas.boundingBox();
+  const initialOpacity = (await areaOpacity())!;
+  await page.mouse.move(bounds!.x + center.x, bounds!.y + center.y);
+  await page.mouse.wheel(0, -1200);
+  await expect.poll(areaOpacity).toBeLessThan(initialOpacity);
+  await expect.poll(areaOpacity).toBeGreaterThan(0);
+  await canvas.click({ position: center });
+  await expect(page.getByRole("spinbutton", { name: "Region smoothness value" })).toBeVisible();
+  await page.mouse.move(bounds!.x + center.x, bounds!.y + center.y);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(areaOpacity).toBe(0);
+  await canvas.click({ position: center });
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("Underneath");
+  await page.mouse.move(bounds!.x + center.x, bounds!.y + center.y);
+  await page.mouse.wheel(0, 1800);
+  await expect.poll(areaOpacity).toBeGreaterThan(0);
+  await canvas.click({ position: center });
+  await expect(page.getByRole("spinbutton", { name: "Region smoothness value" })).toBeVisible();
+  const vertex = { x: 200, y: 160 };
+  await page.mouse.move(bounds!.x + vertex.x, bounds!.y + vertex.y);
+  await page.mouse.wheel(0, -2200);
+  await expect.poll(areaOpacity).toBe(0);
+  await canvas.click({ position: vertex });
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+});
+
 test("renders screen-scaled stripes for areas", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
