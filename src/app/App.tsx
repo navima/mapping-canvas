@@ -215,7 +215,7 @@ export default function App() {
         const typeName = object.type[0].toUpperCase() + object.type.slice(1);
         const fallbackName = `${typeName} ${typeCounts[object.type]}`;
         const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
-        const name = labelText.trim() || (object.type === "image" ? object.name?.trim() : undefined) || fallbackName;
+        const name = (object.type === "area" || object.type === "image" ? object.name?.trim() : undefined) || labelText.trim() || fallbackName;
         return { object, name };
       });
     return { layer, objects };
@@ -1536,6 +1536,7 @@ export default function App() {
               </div>
             ) : selectedArea ? (
               <div className="properties-form">
+                <TextInput label="Name" aria-label="Region name" value={selectedArea.name ?? ""} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { name: event.currentTarget.value } })} />
                 <MultilineInput label="Label" aria-label="Region label" rows={3} value={textDraft?.objectId === selectedArea.id ? textDraft.text : selectedArea.label ?? ""} onChange={(event) => setTextDraft({ objectId: selectedArea.id, text: event.currentTarget.value })} onBlur={commitTextDraft} />
                 <div className="property-field"><span>Area</span><output aria-label="Region area">{formatArea(getAreaGeometry(selectedArea.points, smoothnessDraft?.objectId === selectedArea.id ? smoothnessDraft.smoothness : selectedArea.smoothness).area, document.scale)}</output></div>
                 <DropdownInput label="Archetype" aria-label="Region label archetype" value={selectedArea.labelArchetypeId ?? "default"} onChange={(event) => execute({ type: "object.update", objectId: selectedArea.id, updates: { labelArchetypeId: event.currentTarget.value, labelStyle: {} } })}>{(document.labelArchetypes ?? []).map((archetype) => <option key={archetype.id} value={archetype.id}>{archetype.name}</option>)}</DropdownInput>

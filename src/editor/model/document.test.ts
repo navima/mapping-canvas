@@ -73,6 +73,24 @@ describe("project document foundation", () => {
     expect(applyCommand(withArchetype, { type: "label-archetype.remove", archetypeId: "city" }).objects[0]).toMatchObject({ labelArchetypeId: "default" });
   });
 
+  it("preserves area names independently from rendered labels", () => {
+    const project = createProject();
+    const area = {
+      id: "named-area", type: "area" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }],
+      fill: "#ffffff", outline: "#000000", name: "Hidden meadow",
+    };
+    const parsed = parseProjectDocument({ ...project, objects: [area] });
+    expect(parsed.objects[0]).toMatchObject({ name: "Hidden meadow" });
+    expect(parsed.objects[0]).not.toHaveProperty("label");
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(parsed))).objects[0]).toMatchObject({ name: "Hidden meadow" });
+
+    const renamed = applyCommand(parsed, { type: "object.update", objectId: area.id, updates: { name: "Quiet meadow" } });
+    expect(renamed.objects[0]).toMatchObject({ name: "Quiet meadow" });
+    expect(renamed.objects[0]).not.toHaveProperty("label");
+  });
+
   it("resolves path label archetypes and tracks formatting asset references", () => {
     const project = createProject();
     const font = { id: "project-font-path", name: "Route Font", format: "woff2" as const };

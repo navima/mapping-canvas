@@ -76,6 +76,7 @@ const labelSchema = objectBaseSchema.extend({
 const areaSchema = objectBaseSchema.extend({
   type: z.literal("area"),
   kind: z.enum(["region"]).optional().default("region"),
+  name: z.string().optional(),
   label: z.string().optional(),
   labelArchetypeId: z.string().min(1).optional(),
   labelStyle: labelStyleSchema.optional(),
