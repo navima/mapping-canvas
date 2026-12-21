@@ -8,6 +8,7 @@ import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
+import SelectionOutline from "./SelectionOutline";
 import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
 import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
@@ -953,7 +954,7 @@ export default function CanvasViewport({
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
                 const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} visible={!culledObjectIds.has(object.id)} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} visible={!culledObjectIds.has(object.id)} camera={camera} viewport={size} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
@@ -996,7 +997,7 @@ export default function CanvasViewport({
                       <>
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
-                        {selected && <Line points={points} tension={smoothness} closed fillEnabled={false} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                        {selected && <SelectionOutline points={areaPoints} smoothness={smoothness} closed position={position} rotation={object.rotation} camera={camera} viewport={size} />}
                         {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}
                       </>
                     ) : (
@@ -1021,7 +1022,7 @@ export default function CanvasViewport({
                           shadowOpacity={Math.max(0, Math.min(1, pathLabelStyle.glowStrength - index))}
                           listening={false}
                         />)}
-                        {selected && <Line points={points} tension={smoothness} stroke="#789b50" strokeWidth={1 / camera.scale} dash={[4 / camera.scale, 3 / camera.scale]} listening={false} />}
+                        {selected && <SelectionOutline points={pathPoints} smoothness={smoothness} position={position} rotation={object.rotation} camera={camera} viewport={size} />}
                       </>
                     )}
                     {selected && object.points.map((point, index) => {

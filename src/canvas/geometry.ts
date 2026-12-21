@@ -169,6 +169,111 @@ function getPathDistances(points: Point[]): number[] {
   return distances;
 }
 
+export function clipSelectionOutline(points: Point[], viewport: { width: number; height: number }): { points: Point[]; dashOffset: number }[] {
+  if (viewport.width <= 0 || viewport.height <= 0) return [];
+  const fragments: { points: Point[]; dashOffset: number }[] = [];
+  let distance = 0;
+  let fragment: { points: Point[]; dashOffset: number } | null = null;
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+    const deltaX = end.x - start.x;
+    const deltaY = end.y - start.y;
+    const length = Math.hypot(deltaX, deltaY);
+    let first = 0;
+    let last = 1;
+    for (const [direction, offset] of [[-deltaX, start.x + 2], [deltaX, viewport.width + 2 - start.x], [-deltaY, start.y + 2], [deltaY, viewport.height + 2 - start.y]]) {
+      if (direction === 0) {
+        if (offset < 0) {
+          first = 1;
+          last = 0;
+        }
+      } else if (direction < 0) first = Math.max(first, offset / direction);
+      else last = Math.min(last, offset / direction);
+    }
+    if (first <= last && length > 0) {
+      const visibleStart = { x: start.x + first * deltaX, y: start.y + first * deltaY };
+      const visibleEnd = { x: start.x + last * deltaX, y: start.y + last * deltaY };
+      if (!fragment || first > 0) {
+        fragment = { points: [visibleStart], dashOffset: distance + first * length };
+        fragments.push(fragment);
+      }
+      fragment.points.push(visibleEnd);
+      if (last < 1) fragment = null;
+    } else fragment = null;
+    distance += length;
+  }
+  return fragments;
+}
+
+export function getSelectionOutline(
+  points: Point[],
+  smoothness: number,
+  closed: boolean,
+  transform: { position: Point; rotation: number; camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number } },
+): { points: Point[]; dashOffset: number }[] {
+  if (points.length < 2) return [];
+  const { position, camera, viewport } = transform;
+  const angle = transform.rotation * Math.PI / 180;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const toScreen = (point: Point): Point => ({
+    x: camera.x + (position.x + point.x * cosine - point.y * sine) * camera.scale,
+    y: camera.y + (position.y + point.x * sine + point.y * cosine) * camera.scale,
+  });
+  const toLocal = (point: Point): Point => {
+    const x = (point.x - camera.x) / camera.scale - position.x;
+    const y = (point.y - camera.y) / camera.scale - position.y;
+    return { x: x * cosine + y * sine, y: -x * sine + y * cosine };
+  };
+  const screenPoints = points.map(toScreen);
+  const outline = [screenPoints[0]];
+  const addCurve = (controlPoints: Point[], depth = 0) => {
+    if (controlPoints.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return;
+    const start = controlPoints[0];
+    const end = controlPoints[controlPoints.length - 1];
+    const outside = controlPoints.every((point) => point.x < -2) || controlPoints.every((point) => point.x > viewport.width + 2)
+      || controlPoints.every((point) => point.y < -2) || controlPoints.every((point) => point.y > viewport.height + 2);
+    const chord = Math.hypot(end.x - start.x, end.y - start.y);
+    const polygonLength = controlPoints.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - controlPoints[index].x, point.y - controlPoints[index].y), 0);
+    const deviation = chord === 0 ? polygonLength : Math.max(...controlPoints.map((point) => Math.abs((end.x - start.x) * (start.y - point.y) - (start.x - point.x) * (end.y - start.y)) / chord));
+    if (outside || depth >= 24 || (polygonLength - chord < 0.1 && deviation < 0.2)) {
+      outline.push(end);
+      return;
+    }
+    const levels = [controlPoints];
+    while (levels[levels.length - 1].length > 1) {
+      const previous = levels[levels.length - 1];
+      levels.push(previous.slice(1).map((point, index) => ({ x: (previous[index].x + point.x) / 2, y: (previous[index].y + point.y) / 2 })));
+    }
+    addCurve(levels.map((level) => level[0]), depth + 1);
+    addCurve(levels.map((level) => level[level.length - 1]).reverse(), depth + 1);
+  };
+  const line = new Line({ points: points.flatMap((point) => [point.x, point.y]), tension: smoothness, closed });
+  const tension: number[] = smoothness && points.length > 2 ? line.getTensionPoints() : [];
+  if (smoothness !== 0 && points.length > 2 && tension.length === (closed ? points.length * 6 : (points.length - 2) * 6)) {
+    for (let index = 0; index < (closed ? points.length : points.length - 1); index += 1) {
+      const start = screenPoints[index];
+      const end = screenPoints[(index + 1) % points.length];
+      const controls = closed
+        ? [toScreen({ x: tension[index * 6], y: tension[index * 6 + 1] }), toScreen({ x: tension[index * 6 + 2], y: tension[index * 6 + 3] })]
+        : index === 0
+          ? [toScreen({ x: tension[0], y: tension[1] })]
+          : index === points.length - 2
+            ? [toScreen({ x: tension[tension.length - 2], y: tension[tension.length - 1] })]
+            : [toScreen({ x: tension[index * 6 - 2], y: tension[index * 6 - 1] }), toScreen({ x: tension[index * 6], y: tension[index * 6 + 1] })];
+      addCurve([start, ...controls, end]);
+    }
+  } else {
+    outline.push(...screenPoints.slice(1));
+    if (closed) outline.push(screenPoints[0]);
+  }
+  return clipSelectionOutline(outline, viewport).map((fragment) => ({
+    points: fragment.points.map(toLocal),
+    dashOffset: fragment.dashOffset / camera.scale,
+  }));
+}
+
 function pointAtPathDistance(points: Point[], distances: number[], distance: number): Point {
   const found = distances.findIndex((value) => value >= distance);
   const index = Math.max(0, Math.min(points.length - 2, found < 0 ? points.length - 2 : found - 1));

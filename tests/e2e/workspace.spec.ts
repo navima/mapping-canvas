@@ -2701,17 +2701,17 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
       stroke: () => string;
       strokeWidth: () => number;
       dash: () => number[];
-      cornerRadius: () => number;
+      cornerRadius?: () => number;
       getAbsoluteScale: () => { x: number };
     }> }> } }).Konva;
-    const rect = konva.stages[0].find("Rect").find((shape) => shape.stroke() === "#789b50");
+    const rect = konva.stages[0].find("Rect, Line").find((shape) => shape.stroke() === "#789b50");
     if (!rect) return null;
     const scale = rect.getAbsoluteScale().x;
     return {
       scale,
       strokeWidth: rect.strokeWidth() * scale,
       dash: rect.dash().map((length) => length * scale),
-      cornerRadius: rect.cornerRadius() * scale,
+      cornerRadius: (rect.cornerRadius?.() ?? 0) * scale,
     };
   });
 
@@ -2736,6 +2736,50 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
       }).toEqual({ strokeWidth: 1, dash: [4, 3], cornerRadius });
     }
   }
+});
+
+test("clips oversized image selection outlines to the canvas while zooming", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  const pngBytes = await page.evaluate(async () => {
+    const source = document.createElement("canvas");
+    source.width = source.height = 16;
+    const blob = await new Promise<Blob>((resolve, reject) => source.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "large.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 100, clientY: bounds.top + 100 }));
+  }, pngBytes);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  const ratio = page.getByRole("button", { name: "Preserve image ratio" });
+  if (await ratio.getAttribute("aria-pressed") === "true") await ratio.click();
+  await page.getByRole("spinbutton", { name: "Image position X" }).fill("0");
+  await page.getByRole("spinbutton", { name: "Image position Y" }).fill("100");
+  await page.getByRole("spinbutton", { name: "Image width" }).fill("1000000");
+  await page.getByRole("spinbutton", { name: "Image height" }).fill("100");
+
+  const outlines = () => page.evaluate(() => {
+    const stage = (window as unknown as { Konva: { stages: Array<{
+      width: () => number;
+      height: () => number;
+      find: (selector: string) => Array<{ stroke: () => string; points: () => number[]; getAbsoluteTransform: () => { point: (point: { x: number; y: number }) => { x: number; y: number } } }>;
+    }> } }).Konva.stages[0];
+    return stage.find("Line").filter((line) => line.stroke() === "#789b50").map((line) => {
+      const points = line.points();
+      const transform = line.getAbsoluteTransform();
+      return Array.from({ length: points.length / 2 }, (_, index) => transform.point({ x: points[index * 2], y: points[index * 2 + 1] }));
+    }).flat().every((point) => point.x >= -2.01 && point.x <= stage.width() + 2.01 && point.y >= -2.01 && point.y <= stage.height() + 2.01) && stage.find("Line").some((line) => line.stroke() === "#789b50");
+  });
+  await expect.poll(outlines).toBe(true);
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  await page.mouse.move(bounds!.x + 300, bounds!.y + 100);
+  await page.mouse.wheel(0, -1700);
+  await expect.poll(() => canvasScale(page)).toBeGreaterThan(5);
+  await expect.poll(outlines).toBe(true);
 });
 
 test("culls small areas, images and labels while keeping focus and editing usable", async ({ page }) => {

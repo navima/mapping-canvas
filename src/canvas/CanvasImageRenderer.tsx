@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Group, Image as KonvaImage, Rect } from "react-konva";
+import { Group, Image as KonvaImage } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { ImageObject, Point } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
+import type { CameraTransform } from "./camera";
+import SelectionOutline from "./SelectionOutline";
 
 type CanvasImageRendererProps = {
   object: ImageObject;
@@ -11,11 +13,12 @@ type CanvasImageRendererProps = {
   rotation: number;
   selected: boolean;
   visible: boolean;
-  scale: number;
+  camera: CameraTransform;
+  viewport: { width: number; height: number };
   onNodeChange: (node: KonvaGroup | null) => void;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, visible, scale, onNodeChange }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, visible, camera, viewport, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob | HTMLCanvasElement; canvas: HTMLCanvasElement } | null>(null);
   const blob = assetStore.get(object.assetId);
@@ -64,16 +67,17 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
   return (
     <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} visible={visible} listening={false}>
       {image && (!maskSource || (maskedImage?.image === image && maskedImage.mask === maskSource)) && <KonvaImage image={maskSource ? maskedImage!.canvas : image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
-      {selected && (
-        <Rect
-          width={object.width}
-          height={object.height}
-          fillEnabled={false}
-          stroke="#789b50"
-          strokeWidth={1 / scale}
-          dash={[4 / scale, 3 / scale]}
-        />
-      )}
+      {selected && <SelectionOutline
+        points={[{ x: 0, y: 0 }, { x: object.width, y: 0 }, { x: object.width, y: object.height }, { x: 0, y: object.height }]}
+        closed
+        position={{
+          x: position.x + object.width / 2 - object.width / 2 * Math.cos(rotation * Math.PI / 180) + object.height / 2 * Math.sin(rotation * Math.PI / 180),
+          y: position.y + object.height / 2 - object.width / 2 * Math.sin(rotation * Math.PI / 180) - object.height / 2 * Math.cos(rotation * Math.PI / 180),
+        }}
+        rotation={rotation}
+        camera={camera}
+        viewport={viewport}
+      />}
     </Group>
   );
 }

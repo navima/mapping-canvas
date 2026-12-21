@@ -1,7 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { clipSelectionOutline, getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getSelectionOutline, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+
+describe("selection outline clipping", () => {
+  it("clips all visible fragments and preserves their dash offsets", () => {
+    const fragments = clipSelectionOutline([{ x: -100, y: 25 }, { x: 200, y: 25 }, { x: 200, y: 75 }, { x: -100, y: 75 }], { width: 100, height: 100 });
+    expect(fragments).toEqual([
+      { points: [{ x: -2, y: 25 }, { x: 102, y: 25 }], dashOffset: 98 },
+      { points: [{ x: 102, y: 75 }, { x: -2, y: 75 }], dashOffset: 448 },
+    ]);
+  });
+
+  it("omits an outline surrounding the viewport without drawing artificial edges", () => {
+    expect(clipSelectionOutline([{ x: -100, y: -100 }, { x: 200, y: -100 }, { x: 200, y: 200 }, { x: -100, y: 200 }, { x: -100, y: -100 }], { width: 100, height: 100 })).toEqual([]);
+  });
+
+  it("clips rotated outlines back into their local coordinates", () => {
+    const fragments = getSelectionOutline([{ x: -1000, y: 0 }, { x: 1000, y: 0 }], 0, false, {
+      position: { x: 50, y: 50 }, rotation: 90, camera: { x: 0, y: 0, scale: 1 }, viewport: { width: 100, height: 100 },
+    });
+    expect(fragments).toHaveLength(1);
+    expect(fragments[0].points[0].x).toBeCloseTo(-52);
+    expect(fragments[0].points[1].x).toBeCloseTo(52);
+  });
+
+  it("keeps visible portions of highly magnified curved paths", () => {
+    const points = [{ x: -1000, y: 0 }, { x: 0, y: 100 }, { x: 1000, y: 0 }];
+    const fragments = getSelectionOutline(points, 0.5, false, {
+      position: { x: 0.05, y: -99.95 }, rotation: 0, camera: { x: 0, y: 0, scale: 1000 }, viewport: { width: 100, height: 100 },
+    });
+    expect(fragments.length).toBeGreaterThan(0);
+    expect(fragments.flatMap((fragment) => fragment.points).length).toBeLessThan(100);
+  });
+});
 
 describe("screen-space object size", () => {
   it("measures rotated image bounds at the camera scale", () => {
