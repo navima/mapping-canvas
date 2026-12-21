@@ -22,6 +22,34 @@ function getAreaOutline(points: Point[], smoothness: number): Point[] {
   return outline;
 }
 
+export function getAreaScreenSize(points: Point[], smoothness: number, rotation: number, scale: number): number {
+  const outline = getAreaOutline(points, smoothness);
+  if (outline.length === 0) return 0;
+  const angle = rotation * Math.PI / 180;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of outline) {
+    const x = point.x * cosine - point.y * sine;
+    const y = point.x * sine + point.y * cosine;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return Math.max(maxX - minX, maxY - minY) * scale;
+}
+
+export function getImageScreenSize(width: number, height: number, rotation: number, scale: number): number {
+  const angle = rotation * Math.PI / 180;
+  const cosine = Math.abs(Math.cos(angle));
+  const sine = Math.abs(Math.sin(angle));
+  return Math.max(width * cosine + height * sine, width * sine + height * cosine) * scale;
+}
+
 function getPolygonArea(points: Point[]): number {
   if (points.length < 3) return 0;
   let twiceArea = 0;

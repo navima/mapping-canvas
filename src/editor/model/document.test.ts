@@ -149,6 +149,19 @@ describe("project document foundation", () => {
     expect(parseProjectDocument({ ...project, objects: [label] }).objects[0]).toMatchObject({ leaderEnd: label.leaderEnd });
     expect(() => parseProjectDocument({ ...project, objects: [{ ...label, leaderEnd: { x: Infinity, y: 0 } }] })).toThrow();
   });
+  it("validates and round-trips label culling size", () => {
+    const project = createProject();
+    const label = {
+      id: "culling-label", type: "label" as const, layerId: project.layers[0].id,
+      position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {},
+      text: "Town", fontSize: 18, color: "#000000", alignment: "left" as const,
+    };
+    const legacy = parseProjectDocument({ ...project, objects: [label] });
+    expect(legacy.objects[0]).not.toHaveProperty("cullingSize");
+    const updated = applyCommand(legacy, { type: "object.update", objectId: label.id, updates: { cullingSize: 42 } });
+    expect(parseProjectDocument(JSON.parse(JSON.stringify(updated))).objects[0]).toMatchObject({ cullingSize: 42 });
+    for (const cullingSize of [0, -1, Infinity]) expect(() => applyCommand(legacy, { type: "object.update", objectId: label.id, updates: { cullingSize } })).toThrow();
+  });
   it("rejects labels referencing unavailable fonts and duplicate font ids", () => {
     const project = createProject();
     const label = {

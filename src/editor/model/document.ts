@@ -59,6 +59,7 @@ const labelSchema = objectBaseSchema.extend({
   styleOverrides: labelStyleSchema,
   text: z.string(),
   fontSize: z.number().positive().finite(),
+  cullingSize: z.number().positive().finite().optional(),
   fontFamily: labelFontSchema.optional(),
   letterSpacing: z.number().finite().optional(),
   color: z.string(),

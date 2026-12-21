@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Brush, Camera, ChevronDown, ChevronRight, Circle, Compass, Eraser, Eye, EyeOff, FolderOpen, GripVertical, Hand, Image as ImageIcon, ImagePlus, Layers3, Link2, Link2Off, Lock, MousePointer2, Plus, Redo2, RotateCcw, Route, Ruler, Save, Search, Settings2, Shapes, Square, Trash2, Type, Undo2, Unlock, Waves, X, ZoomOut } from "lucide-react";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
 import CanvasViewport from "../canvas/CanvasViewport";
 import type { CameraTransform } from "../canvas/camera";
@@ -55,6 +55,7 @@ export default function App() {
   const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [culledObjectIds, setCulledObjectIds] = useState<Set<string>>(() => new Set());
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
   const draggedObject = useRef<{ id: string; layerId: string } | null>(null);
   const [objectDropTarget, setObjectDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
@@ -247,6 +248,7 @@ export default function App() {
       archetypeId,
       text: "New label",
       fontSize,
+      cullingSize: fontSize,
       color: document.styles.label.color,
       alignment: document.styles.label.alignment,
     };
@@ -1007,6 +1009,7 @@ export default function App() {
             onUpdateObjectPoints={(objectId, points) => execute({ type: "object.update", objectId, updates: { points } })}
             onUpdateLabelLeaderEnd={updateLabelLeaderEnd}
             onCameraChange={setCamera}
+            onCulledObjectsChange={setCulledObjectIds}
             onDropFiles={(files, position) => {
               const projectFile = files.find((file) => /\.maproj$/i.test(file.name));
               if (projectFile) {
@@ -1109,6 +1112,7 @@ export default function App() {
                             className={`object-row ${selectedObjectId === object.id ? "is-selected" : ""} ${object.visible === false ? "is-hidden" : ""}`}
                             type="button"
                             aria-label={`${name}, ${object.type}, ${layer.name}`}
+                            aria-description={culledObjectIds.has(object.id) ? "Culled at current zoom" : undefined}
                             aria-pressed={selectedObjectId === object.id}
                             draggable
                             title="Drag to reorder within this layer"
@@ -1132,6 +1136,7 @@ export default function App() {
                             <GripVertical className="object-drag-handle" size={14} aria-hidden="true" />
                             <ObjectTypeIcon type={object.type} />
                             <span className="object-row-name">{name}</span>
+                            {culledObjectIds.has(object.id) && <span className="object-culling-indicator" title="Culled at current zoom" aria-hidden="true"><ZoomOut size={13} /></span>}
                             <span className="object-row-type">{object.type}</span>
                           </button>
                           <button
@@ -1187,6 +1192,7 @@ export default function App() {
                 </div>}
                 <SliderInput label="Rotation" aria-label="Rotation" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} />
                 <MultilineInput label="Text" ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} />
+                <NumericInput label="World size" aria-label="Label world size" key={`${selectedLabel.id}-culling-size-${selectedLabel.cullingSize ?? selectedLabel.fontSize}`} min="0" step="any" defaultValue={selectedLabel.cullingSize ?? selectedLabel.fontSize} onBlur={(event) => { const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value) && value > 0) execute({ type: "object.update", objectId: selectedLabel.id, updates: { cullingSize: value } }); else event.currentTarget.value = String(selectedLabel.cullingSize ?? selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                 <DropdownInput label="Font" reset={{ label: "Reset font override", title: "Reset font override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontFamily") : false, onReset: () => resetLabelStyle(selectedLabel.id, "fontFamily") }} aria-label="Font" value={selectedLabelStyle!.fontFamily} onChange={(event) => { void updateLabelFont(selectedLabel.id, event.currentTarget.value); }}>{builtInLabelFonts.map((font) => <option key={font} value={font}>{font}</option>)}{document.fonts?.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</DropdownInput>
                 <NumericInput label="Font size" reset={{ label: "Reset font size override", title: "Reset font size override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "fontSize") : false, onReset: () => resetLabelStyle(selectedLabel.id, "fontSize") }} aria-label="Font size" key={`${selectedLabel.id}-size-${selectedLabelStyle!.fontSize}`} min="0" step="any" defaultValue={selectedLabelStyle!.fontSize} onDragPreview={(value) => { updateLabelFontSize(selectedLabel.id, value); }} onBlur={(event) => { if (!updateLabelFontSize(selectedLabel.id, event.currentTarget.value)) event.currentTarget.value = String(selectedLabelStyle!.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
                 <NumericInput label="Letter spacing" reset={{ label: "Reset letter spacing override", title: "Reset letter spacing override", disabled: selectedLabel.archetypeId ? !Object.hasOwn(selectedLabel.styleOverrides, "letterSpacing") : false, onReset: () => resetLabelStyle(selectedLabel.id, "letterSpacing") }} aria-label="Label letter spacing" step="0.5" value={selectedLabelStyle!.letterSpacing} onChange={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateLabelStyle(selectedLabel.id, "letterSpacing", value); }} />

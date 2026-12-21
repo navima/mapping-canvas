@@ -10,11 +10,12 @@ type CanvasImageRendererProps = {
   position: Point;
   rotation: number;
   selected: boolean;
+  visible: boolean;
   scale: number;
   onNodeChange: (node: KonvaGroup | null) => void;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, scale, onNodeChange }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, visible, scale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob | HTMLCanvasElement; canvas: HTMLCanvasElement } | null>(null);
   const blob = assetStore.get(object.assetId);
@@ -61,7 +62,7 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
   }, [image, maskSource]);
 
   return (
-    <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} listening={false}>
+    <Group ref={onNodeChange} x={position.x + object.width / 2} y={position.y + object.height / 2} offsetX={object.width / 2} offsetY={object.height / 2} rotation={rotation} visible={visible} listening={false}>
       {image && (!maskSource || (maskedImage?.image === image && maskedImage.mask === maskSource)) && <KonvaImage image={maskSource ? maskedImage!.canvas : image} width={object.width} height={object.height} opacity={object.opacity} imageSmoothingEnabled />}
       {selected && (
         <Rect

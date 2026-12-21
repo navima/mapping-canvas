@@ -2489,6 +2489,91 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
   }
 });
 
+test("culls small areas, images and labels while keeping focus and editing usable", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 250, y: 200 }, { x: 265, y: 200 }, { x: 265, y: 215 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 250, y: 215 } });
+  await page.getByRole("spinbutton", { name: "Region smoothness value" }).fill("0");
+  await page.getByRole("spinbutton", { name: "Region smoothness value" }).press("Enter");
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = image.height = 12;
+    const blob = await new Promise<Blob>((resolve) => image.toBlob((result) => resolve(result!), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await canvas.evaluate((element, bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "small.png", { type: "image/png" }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
+  }, png);
+  await expect(page.getByText("Added 1 image")).toBeVisible();
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 200, y: 200 } });
+  const worldSize = page.getByRole("spinbutton", { name: "Label world size" });
+  await worldSize.fill("10");
+  await worldSize.press("Enter");
+  await expect(worldSize).toHaveValue("10");
+  const visibility = () => page.evaluate(() => {
+    type Node = { id: () => string; closed: () => boolean; isVisible: () => boolean };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Node[] }> } }).Konva;
+    const stage = konva.stages[0];
+    return {
+      label: stage.find("Rect").find((node) => node.id().startsWith("label-hit-"))?.isVisible(),
+      area: stage.find("Line").find((node) => node.closed())?.isVisible(),
+      image: stage.find("Image")[0]?.isVisible(),
+    };
+  });
+  await expect.poll(visibility).toEqual({ label: true, area: true, image: true });
+  const culledIndicators = page.locator(".object-culling-indicator");
+  const labelRow = page.getByRole("button", { name: "New label, label, Labels" });
+  await expect(culledIndicators).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+  await expect.poll(visibility).toEqual({ label: false, area: false, image: false });
+  await expect(culledIndicators).toHaveCount(3);
+  await expect(labelRow).toHaveAttribute("aria-description", "Culled at current zoom");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "16px"; });
+  await expect.poll(visibility).toEqual({ label: true, area: true, image: true });
+  await expect(culledIndicators).toHaveCount(0);
+  const bounds = await canvas.boundingBox();
+  await page.mouse.move(bounds!.x + 200, bounds!.y + 200);
+  await page.mouse.wheel(0, 700);
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(Math.exp(-0.7), 3);
+  await expect.poll(visibility).toEqual({ label: false, area: false, image: false });
+  await expect(culledIndicators).toHaveCount(3);
+  await page.getByRole("button", { name: "Hide New label" }).click();
+  await expect(culledIndicators).toHaveCount(2);
+  await expect(labelRow).not.toHaveAttribute("aria-description");
+  await page.getByRole("button", { name: "Show New label" }).click();
+  await expect(culledIndicators).toHaveCount(3);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 200, y: 200 } });
+  await expect(page.getByText("Nothing selected")).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await expect.poll(visibility).toEqual({ label: false, area: false, image: false });
+  await labelRow.dblclick();
+  await expect.poll(() => canvasScale(page)).toBeGreaterThanOrEqual(1.2);
+  await expect.poll(async () => (await visibility()).label).toBe(true);
+  await expect(culledIndicators).toHaveCount(0);
+  await expect(worldSize).toHaveValue("10");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(worldSize).toHaveValue("18");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(worldSize).toHaveValue("10");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await page.getByRole("button", { name: "Redo" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  await page.getByLabel("Open project file").setInputFiles({ name: "culling.maproj", mimeType: "application/zip", buffer: readFileSync((await download.path())!) });
+  await page.getByRole("button", { name: "New label, label, Labels" }).click();
+  await expect(worldSize).toHaveValue("10");
+});
+
 test("keeps existing labels screen sized and selectable while zooming", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

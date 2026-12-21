@@ -15,6 +15,7 @@ export type CanvasObjectUpdates = {
   labelArchetypeId?: string;
   labelStyle?: LabelStyle;
   fontSize?: number;
+  cullingSize?: number;
   fontFamily?: LabelFont;
   letterSpacing?: number;
   color?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
@@ -6,10 +6,10 @@ import type { Stage as KonvaStage } from "konva/lib/Stage";
 import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
-import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
 const measurementEpsilon = 1;
@@ -242,6 +242,7 @@ type CanvasViewportProps = {
   onUpdateObjectPoints: (objectId: string, points: Point[]) => void;
   onUpdateLabelLeaderEnd: (objectId: string, point: Point) => void;
   onCameraChange: (camera: CameraTransform) => void;
+  onCulledObjectsChange: (objectIds: Set<string>) => void;
   onDropFiles?: (files: File[], position: Point) => void;
 };
 
@@ -270,9 +271,14 @@ export default function CanvasViewport({
   onUpdateObjectPoints,
   onUpdateLabelLeaderEnd,
   onCameraChange,
+  onCulledObjectsChange,
   onDropFiles,
 }: CanvasViewportProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [cullingThresholdPixels, setCullingThresholdPixels] = useState(() => {
+    const fontSize = Number.parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize);
+    return Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 2 : 8;
+  });
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
@@ -284,6 +290,7 @@ export default function CanvasViewport({
   const [vertexPreview, setVertexPreview] = useState<{ objectId: string; index: number; point: Point } | null>(null);
   const [leaderPreview, setLeaderPreview] = useState<{ objectId: string; point: Point } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const cullingThresholdProbeRef = useRef<HTMLSpanElement>(null);
   const geometryRefs = useRef(new Map<string, KonvaLine>());
   const objectRefs = useRef(new Map<string, KonvaGroup>());
   const worldGroupRef = useRef<KonvaGroup | null>(null);
@@ -292,8 +299,23 @@ export default function CanvasViewport({
   const activeTouchPointersRef = useRef(new Map<number, Point>());
   const pinchRef = useRef<PinchInteraction | null>(null);
   const cameraRef = useRef(camera);
+  const cullingThresholdRef = useRef(cullingThresholdPixels);
+  const documentRef = useRef(document);
+  const reportedCulledObjectsRef = useRef<Set<string> | null>(null);
   const fittedRequestRef = useRef<number | null>(null);
   cameraRef.current = camera;
+  cullingThresholdRef.current = cullingThresholdPixels;
+  documentRef.current = document;
+
+  useEffect(() => {
+    const probe = cullingThresholdProbeRef.current;
+    if (!probe) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setCullingThresholdPixels(entry.contentRect.width);
+    });
+    observer.observe(probe);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -315,7 +337,9 @@ export default function CanvasViewport({
     const geometryNode = geometryRefs.current.get(focusRequest.objectId);
     const bounds = (labelNode ?? geometryNode ?? objectNode).getClientRect({ relativeTo: worldGroup, skipStroke: !labelNode, skipShadow: !labelNode });
     const fitScale = Math.min(bounds.width > 0 ? size.width * 0.8 / bounds.width : Infinity, bounds.height > 0 ? size.height * 0.8 / bounds.height : Infinity);
-    const scale = labelNode || !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
+    const object = documentRef.current.objects.find((item) => item.id === focusRequest.objectId);
+    const labelScale = object?.type === "label" ? cullingThresholdRef.current / (object.cullingSize ?? object.fontSize) : 0;
+    const scale = labelNode ? Math.min(maximumCameraScale, Math.max(cameraRef.current.scale, labelScale)) : !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
     const focusedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, bounds, size);
     cameraRef.current = focusedCamera;
     onCameraChange(focusedCamera);
@@ -371,13 +395,29 @@ export default function CanvasViewport({
     return () => container.removeEventListener("wheel", handleWheel);
   }, [onCameraChange]);
 
-  const renderObjects = document.layers.flatMap((layer) =>
+  const renderObjects = useMemo(() => document.layers.flatMap((layer) =>
     layer.visible
       ? document.objects
           .filter((object) => object.layerId === layer.id && object.visible !== false)
           .sort((left, right) => left.zOrder - right.zOrder)
       : [],
-  );
+  ), [document.layers, document.objects]);
+  const culledObjectIds = useMemo(() => new Set(renderObjects.filter((object) => {
+    if (object.type === "image") return getImageScreenSize(object.width, object.height, draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation, camera.scale) < cullingThresholdPixels;
+    if (object.type === "label") return (object.cullingSize ?? object.fontSize) * camera.scale < cullingThresholdPixels;
+    if (object.type === "area") {
+      const points = object.points.map((point, index) => vertexPreview?.objectId === object.id && vertexPreview.index === index ? vertexPreview.point : point);
+      const smoothness = draftSmoothness?.objectId === object.id ? draftSmoothness.smoothness : object.smoothness;
+      return getAreaScreenSize(points, smoothness, object.rotation, camera.scale) < cullingThresholdPixels;
+    }
+    return false;
+  }).map((object) => object.id)), [renderObjects, draftRotation, draftSmoothness, vertexPreview, camera.scale, cullingThresholdPixels]);
+  useEffect(() => {
+    const previous = reportedCulledObjectsRef.current;
+    if (previous && previous.size === culledObjectIds.size && [...culledObjectIds].every((id) => previous.has(id))) return;
+    reportedCulledObjectsRef.current = culledObjectIds;
+    onCulledObjectsChange(culledObjectIds);
+  }, [culledObjectIds, onCulledObjectsChange]);
   const labelDescriptions = renderObjects.map((object) => {
     if (object.type !== "label") return "";
     return draftText?.objectId === object.id ? draftText.text : object.text;
@@ -414,7 +454,7 @@ export default function CanvasViewport({
         .sort((left, right) => right.zOrder - left.zOrder);
 
       for (const object of layerObjects) {
-        if (object.visible === false) continue;
+        if (object.visible === false || culledObjectIds.has(object.id)) continue;
         if (object.type === "label") {
           const text = draftText?.objectId === object.id ? draftText.text : object.text;
           const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
@@ -450,7 +490,7 @@ export default function CanvasViewport({
   function findVertexAtPoint(position: Point) {
     if (activeTool !== "select") return null;
     for (const object of [...document.objects].reverse()) {
-      if (object.visible === false || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
+      if (object.visible === false || culledObjectIds.has(object.id) || object.locked || (object.type !== "path" && object.type !== "area") || !document.layers.find((layer) => layer.id === object.layerId)?.visible) continue;
       const angle = (-object.rotation * Math.PI) / 180;
       const deltaX = position.x - object.position.x;
       const deltaY = position.y - object.position.y;
@@ -469,7 +509,7 @@ export default function CanvasViewport({
   function findLabelLeaderHandle(position: Point) {
     if (activeTool !== "select" || !selectedObjectId) return null;
     const label = document.objects.find((object) => object.id === selectedObjectId);
-    if (label?.type !== "label" || label.visible === false || label.locked || !label.leaderEnd
+    if (label?.type !== "label" || label.visible === false || culledObjectIds.has(label.id) || label.locked || !label.leaderEnd
       || !document.layers.find((layer) => layer.id === label.layerId)?.visible) return null;
     const endpoint = leaderPreview?.objectId === label.id ? leaderPreview.point : label.leaderEnd;
     return Math.hypot(position.x - endpoint.x, position.y - endpoint.y) <= 10 / camera.scale ? label : null;
@@ -534,7 +574,7 @@ export default function CanvasViewport({
     const projectPosition = toProjectPosition(screenPosition);
     if (interactionTool === "mask") {
       const image = document.objects.find((object) => object.id === selectedObjectId);
-      if (readOnly || maskBusy || image?.type !== "image" || image.visible === false || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return;
+      if (readOnly || maskBusy || image?.type !== "image" || image.visible === false || culledObjectIds.has(image.id) || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return;
       const local = imageLocalPoint(image, projectPosition);
       maskStrokeRef.current = { pointerId: event.pointerId, image, points: [local], brush: maskBrush };
       setMaskPreview({ image, points: [local], brush: maskBrush });
@@ -892,6 +932,7 @@ export default function CanvasViewport({
         onFocusLabel(object.id);
       }}
     >
+      <span ref={cullingThresholdProbeRef} aria-hidden="true" style={{ position: "absolute", visibility: "hidden", pointerEvents: "none", width: "0.5rem", height: 1 }} />
       {size.width > 0 && size.height > 0 && (
         <Stage
           ref={stageRef}
@@ -908,7 +949,7 @@ export default function CanvasViewport({
               if (object.type === "image") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
                 const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectId === object.id} visible={!culledObjectIds.has(object.id)} scale={camera.scale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
                 const position = dragPreview?.objectId === object.id ? dragPreview.position : object.position;
@@ -946,7 +987,7 @@ export default function CanvasViewport({
                 const areaCenter = areaLabel ? getAreaGeometry(areaPoints, smoothness).center : null;
                 const areaFillCoverage = object.type === "area" ? getAreaViewportCoverage(areaPoints, smoothness, position, object.rotation, camera, size) : 0;
                 return (
-                  <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation}>
+                  <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} x={position.x} y={position.y} rotation={object.rotation} visible={!culledObjectIds.has(object.id)}>
                     {object.type === "area" ? (
                       <>
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
@@ -1015,7 +1056,7 @@ export default function CanvasViewport({
               );
 
               return (
-                <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }}>
+                <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} visible={!culledObjectIds.has(object.id)}>
                   {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
                   <Group
                   id={`label-${object.id}`}
@@ -1213,7 +1254,7 @@ export default function CanvasViewport({
               })()}
               {activeTool === "mask" && !maskPreview && pointerPosition && selectedObjectId && (() => {
                 const image = document.objects.find((object) => object.id === selectedObjectId);
-                if (image?.type !== "image" || image.visible === false || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return null;
+                if (image?.type !== "image" || image.visible === false || culledObjectIds.has(image.id) || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return null;
                 const radius = maskBrush.size / 2;
                 const color: readonly [number, number, number] = maskBrush.mode === "erase" ? [242, 103, 78] : [90, 207, 194];
                 const previewFillProps = getMaskBrushFillProps(maskBrush, color, 0.24);

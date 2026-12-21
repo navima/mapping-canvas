@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { Line } from "konva/lib/shapes/Line";
 import { Path } from "konva/lib/shapes/Path";
-import { getAreaGeometry, getAreaViewportCoverage, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getImageScreenSize, getPathLabelRibbon, getPathLength, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, nearestGeometrySegment } from "./geometry";
+
+describe("screen-space object size", () => {
+  it("measures rotated image bounds at the camera scale", () => {
+    expect(getImageScreenSize(10, 2, 0, 0.1)).toBe(1);
+    expect(getImageScreenSize(10, 2, 45, 1)).toBeCloseTo(12 / Math.SQRT2);
+    expect(getImageScreenSize(80, 1, 0, 0.1)).toBe(8);
+  });
+
+  it("accounts for rotation and smoothing of area geometry", () => {
+    const square = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+    expect(getAreaScreenSize(square, 0, 45, 0.1)).toBeCloseTo(Math.SQRT2);
+    expect(getAreaScreenSize(square, 0.5, 0, 1)).toBeGreaterThan(10);
+  });
+});
 
 describe("path geometry", () => {
   it("measures straight and smoothed paths", () => {
