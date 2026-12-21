@@ -3,6 +3,38 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("converts object types with valid defaults and supports undo and redo", () => {
+    const project = createProject();
+    project.labelArchetypes = [{ id: "default", name: "Default", parentId: null, style: { fontSize: 24, color: "#123456" } }];
+    const label = {
+      id: "convert-me", type: "label" as const, layerId: project.layers[1].id,
+      position: { x: 12, y: 24 }, rotation: 30, zOrder: 4, locked: true, visible: false,
+      description: "A reference", styleOverrides: {}, text: "Town", fontSize: 18,
+      color: "#26332d", alignment: "left" as const,
+    };
+    const asset = { id: "image-asset", name: "Map detail", mediaType: "image/webp" as const, width: 120, height: 80 };
+    const initial = createEditorState({ ...project, assets: [asset], objects: [label] });
+    const pathState = editorReducer(initial, { type: "execute", command: { type: "object.convert", objectId: label.id, targetType: "path" } });
+    const path = pathState.document.objects[0];
+    expect(path).toMatchObject({
+      id: label.id, type: "path", layerId: label.layerId, position: label.position,
+      rotation: label.rotation, zOrder: label.zOrder, locked: true, visible: false,
+      description: label.description, label: label.text, points: [{ x: 0, y: 0 }, { x: 80, y: 0 }],
+    });
+
+    const labelState = editorReducer(pathState, { type: "execute", command: { type: "object.convert", objectId: label.id, targetType: "label" } });
+    expect(labelState.document.objects[0]).toMatchObject({ type: "label", fontSize: 24, color: "#123456", cullingSize: 24 });
+
+    const areaState = editorReducer(pathState, { type: "execute", command: { type: "object.convert", objectId: label.id, targetType: "area" } });
+    expect(areaState.document.objects[0]).toMatchObject({ type: "area", label: label.text });
+    expect((areaState.document.objects[0] as { points: unknown[] }).points).toEqual([{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 40, y: 40 }]);
+
+    const imageState = editorReducer(areaState, { type: "execute", command: { type: "object.convert", objectId: label.id, targetType: "image" } });
+    expect(imageState.document.objects[0]).toMatchObject({ type: "image", assetId: asset.id, width: asset.width, height: asset.height, name: label.text });
+    expect(editorReducer(imageState, { type: "undo" }).document).toEqual(areaState.document);
+    expect(editorReducer(editorReducer(imageState, { type: "undo" }), { type: "redo" }).document).toEqual(imageState.document);
+  });
+
   it("reorders objects within a layer as one undoable command", () => {
     const project = createProject();
     const base = { type: "label" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 3, styleOverrides: {}, text: "Town", fontSize: 18, color: "#26332d", alignment: "left" as const };

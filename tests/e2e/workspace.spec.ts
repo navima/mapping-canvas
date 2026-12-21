@@ -2167,6 +2167,26 @@ test("sets slider rotation explicitly as one undoable edit", async ({ page }) =>
   await expect(number).toHaveValue("45");
 });
 
+test("changes an object type and restores it with undo and redo", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 240, y: 180 } });
+
+  const objectType = page.getByRole("combobox", { name: "Object type" });
+  await expect(objectType).toHaveValue("label");
+  await objectType.selectOption("path");
+  await expect(objectType).toHaveValue("path");
+  await expect(page.getByRole("combobox", { name: "Path kind" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New label, path, Labels" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(objectType).toHaveValue("label");
+  await expect(page.getByRole("textbox", { name: "Label text" })).toHaveValue("New label");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(objectType).toHaveValue("path");
+  await expect(page.getByRole("combobox", { name: "Path kind" })).toBeVisible();
+});
+
 test("creates and edits a label with undo and redo", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Mapping Canvas home" })).toBeVisible();

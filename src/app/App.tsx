@@ -1428,6 +1428,15 @@ export default function App() {
             <div className="properties-content">
             <PropertyResults query={selectedObject ? propertySearchQuery : ""}>
             {selectedObject && (
+              <DropdownInput label="Object type" className="z-order-property" aria-label="Object type" value={selectedObject.type} onChange={(event) => execute({ type: "object.convert", objectId: selectedObject.id, targetType: event.currentTarget.value as CanvasObject["type"] })}>
+                <option value="image" disabled={document.assets.length === 0}>Image</option>
+                <option value="label">Label</option>
+                <option value="path">Path</option>
+                <option value="area">Region</option>
+                <option value="empty">Empty</option>
+              </DropdownInput>
+            )}
+            {selectedObject && (
               <DropdownInput label="Layer" className="z-order-property" aria-label="Object layer" value={selectedObject.layerId} onChange={(event) => execute({ type: "object.update", objectId: selectedObject.id, updates: { layerId: event.currentTarget.value } })}>{[...document.layers].reverse().map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</DropdownInput>
             )}
             {selectedObject && (

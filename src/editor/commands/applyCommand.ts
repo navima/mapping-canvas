@@ -1,4 +1,4 @@
-import { isAssetReferenced, isFontReferenced, parseProjectDocument, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveLabelArchetypeStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   name?: string;
@@ -44,6 +44,7 @@ export type EditorCommand =
   | { type: "layer.update"; layerId: string; updates: Partial<Pick<Layer, "name" | "visible">> }
   | { type: "layer.move"; layerId: string; direction: "up" | "down" }
   | { type: "object.add"; object: CanvasObject }
+  | { type: "object.convert"; objectId: string; targetType: CanvasObject["type"] }
   | { type: "image.add"; object: ImageObject; asset: ProjectAsset }
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
   | { type: "image.mask"; objectId: string; asset: ProjectAsset | null }
@@ -182,6 +183,94 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
       throw new Error(`Object already exists: ${command.object.id}`);
     }
     return parseProjectDocument({ ...document, objects: [...document.objects, command.object] });
+  }
+
+  if (command.type === "object.convert") {
+    const object = document.objects.find((item) => item.id === command.objectId);
+    if (!object) throw new Error(`Unknown object: ${command.objectId}`);
+    if (object.type === command.targetType) return document;
+
+    const base = {
+      id: object.id,
+      layerId: object.layerId,
+      position: object.position,
+      rotation: object.rotation,
+      zOrder: object.zOrder,
+      locked: object.locked,
+      visible: object.visible,
+      description: object.description,
+      styleOverrides: {},
+    };
+    const text = object.type === "label" ? object.text
+      : object.type === "path" || object.type === "area" ? object.label
+        : object.type === "image" ? object.name : undefined;
+    const points = object.type === "path" || object.type === "area" ? object.points : undefined;
+    const smoothness = object.type === "path" || object.type === "area" ? object.smoothness : 0;
+    const pathPoints = points && points.length >= 2 ? points : [{ x: 0, y: 0 }, { x: 80, y: 0 }];
+    const areaPoints = points && points.length >= 3 ? points : points?.length === 2
+      ? [...points, { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 + 40 }]
+      : [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 40, y: 60 }];
+    let converted: CanvasObject;
+
+    if (command.targetType === "image") {
+      const asset = document.assets[0];
+      if (!asset) throw new Error("Cannot convert to image without an image asset");
+      converted = { ...base, type: "image", name: text || asset.name, assetId: asset.id, width: asset.width, height: asset.height, opacity: document.styles.image.opacity };
+    } else if (command.targetType === "label") {
+      const archetypeId = document.labelArchetypes?.some((archetype) => archetype.id === "default") ? "default" : undefined;
+      const style = resolveLabelArchetypeStyle(document, archetypeId);
+      const fontSize = style.fontSize;
+      converted = {
+        ...base,
+        type: "label",
+        archetypeId,
+        styleOverrides: {},
+        text: text || "New label",
+        fontSize,
+        cullingSize: fontSize,
+        fontFamily: style.fontFamily,
+        letterSpacing: style.letterSpacing,
+        color: style.color,
+        alignment: style.alignment,
+        background: style.background,
+        glowEnabled: style.glowEnabled,
+        glowColor: style.glowColor,
+        glowSize: style.glowSize,
+        glowStrength: style.glowStrength,
+        glowBlur: style.glowBlur,
+      };
+    } else if (command.targetType === "path") {
+      converted = {
+        ...base,
+        type: "path",
+        kind: "road",
+        label: text,
+        points: pathPoints,
+        smoothness,
+        stroke: document.styles.path.stroke,
+        strokeWidth: document.styles.path.strokeWidth,
+        opacity: 1,
+      };
+    } else if (command.targetType === "area") {
+      converted = {
+        ...base,
+        type: "area",
+        kind: "region",
+        label: text,
+        points: areaPoints,
+        smoothness,
+        ...document.styles.area,
+      };
+    } else {
+      converted = { ...base, type: "empty" };
+    }
+
+    const objects = document.objects.map((item) => item.id === object.id ? converted : item);
+    const next = { ...document, objects };
+    const assets = object.type === "image" && object.maskAssetId
+      ? next.assets.filter((asset) => asset.id !== object.maskAssetId || isAssetReferenced(next, asset.id))
+      : next.assets;
+    return parseProjectDocument({ ...next, assets });
   }
 
   if (command.type === "image.add") {
