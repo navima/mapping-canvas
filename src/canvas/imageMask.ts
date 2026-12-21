@@ -2,6 +2,10 @@ import type { ImageObject, Point, ProjectAsset } from "../editor/model/document"
 
 export type MaskBrush = { mode: "erase" | "restore"; shape: "circle" | "square"; size: number; hardness: number };
 
+export function getMaskBrushInProjectSpace(brush: MaskBrush, cameraScale: number): MaskBrush {
+  return { ...brush, size: brush.size / cameraScale };
+}
+
 export function imageLocalPoint(image: ImageObject, point: Point): Point {
   const angle = -image.rotation * Math.PI / 180;
   const dx = point.x - image.position.x - image.width / 2;

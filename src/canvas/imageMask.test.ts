@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage } from "./imageMask";
+import { getMaskBrushInProjectSpace, getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage } from "./imageMask";
 import type { ImageObject } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 
 describe("image mask coordinates", () => {
+  it("converts screen brush size to project units at the current zoom", () => {
+    const brush = { mode: "erase" as const, shape: "circle" as const, size: 50, hardness: 1 };
+    expect(getMaskBrushInProjectSpace(brush, 1).size).toBe(50);
+    expect(getMaskBrushInProjectSpace(brush, 2).size).toBe(25);
+    expect(getMaskBrushInProjectSpace(brush, 0.5).size).toBe(100);
+  });
+
   it("spaces brush stamps consistently along a stroke", () => {
     expect(getMaskBrushStampPoints([{ x: 0, y: 0 }, { x: 10, y: 0 }], 16)).toEqual([
       { x: 0, y: 0 },

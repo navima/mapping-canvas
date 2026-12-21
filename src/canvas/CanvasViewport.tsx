@@ -9,7 +9,7 @@ import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import SelectionOutline from "./SelectionOutline";
-import { getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
+import { getMaskBrushInProjectSpace, getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
 import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, nearestGeometrySegment, type CullingBounds } from "./geometry";
 import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
 
@@ -664,8 +664,9 @@ export default function CanvasViewport({
       const image = document.objects.find((object) => object.id === selectedObjectId);
       if (readOnly || maskBusy || image?.type !== "image" || image.visible === false || culledObjectIds.has(image.id) || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return;
       const local = imageLocalPoint(image, projectPosition);
-      maskStrokeRef.current = { pointerId: event.pointerId, image, points: [local], brush: maskBrush };
-      setMaskPreview({ image, points: [local], brush: maskBrush });
+      const projectBrush = getMaskBrushInProjectSpace(maskBrush, cameraRef.current.scale);
+      maskStrokeRef.current = { pointerId: event.pointerId, image, points: [local], brush: projectBrush };
+      setMaskPreview({ image, points: [local], brush: projectBrush });
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
@@ -1365,11 +1366,12 @@ export default function CanvasViewport({
               {activeTool === "mask" && !maskPreview && pointerPosition && selectedObjectId && (() => {
                 const image = document.objects.find((object) => object.id === selectedObjectId);
                 if (image?.type !== "image" || image.visible === false || culledObjectIds.has(image.id) || !document.layers.find((layer) => layer.id === image.layerId)?.visible) return null;
-                const radius = maskBrush.size / 2;
-                const color: readonly [number, number, number] = maskBrush.mode === "erase" ? [242, 103, 78] : [90, 207, 194];
-                const previewFillProps = getMaskBrushFillProps(maskBrush, color, 0.24);
+                const projectBrush = getMaskBrushInProjectSpace(maskBrush, camera.scale);
+                const radius = projectBrush.size / 2;
+                const color: readonly [number, number, number] = projectBrush.mode === "erase" ? [242, 103, 78] : [90, 207, 194];
+                const previewFillProps = getMaskBrushFillProps(projectBrush, color, 0.24);
                 return <Group x={pointerPosition.x} y={pointerPosition.y} rotation={image.rotation} listening={false}>
-                  {maskBrush.shape === "circle" ? <Circle name="mask-brush-preview" radius={radius} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} /> : <Rect name="mask-brush-preview" x={-radius} y={-radius} width={maskBrush.size} height={maskBrush.size} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} />}
+                  {projectBrush.shape === "circle" ? <Circle name="mask-brush-preview" radius={radius} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} /> : <Rect name="mask-brush-preview" x={-radius} y={-radius} width={projectBrush.size} height={projectBrush.size} {...previewFillProps} stroke="#ffffff" strokeWidth={2 / camera.scale} shadowColor="#000000" shadowBlur={2 / camera.scale} />}
                 </Group>;
               })()}
             </Group>
