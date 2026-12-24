@@ -10,6 +10,10 @@ const labelBackgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("builtin"), name: z.literal("paper") }),
   z.object({ type: z.literal("asset"), assetId: z.string().min(1) }),
 ]);
+const labelIconSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("builtin"), name: z.literal("poi") }),
+  z.object({ type: z.literal("asset"), assetId: z.string().min(1) }),
+]);
 const styleOverridesSchema = z.record(z.string(), z.unknown());
 const labelStyleSchema = z.object({
   fontSize: z.number().positive().finite().optional(),
@@ -57,6 +61,7 @@ const imageSchema = objectBaseSchema.extend({
 const labelSchema = objectBaseSchema.extend({
   type: z.literal("label"),
   leaderEnd: pointSchema.nullable().optional(),
+  icon: labelIconSchema.nullable().optional(),
   archetypeId: z.string().min(1).optional(),
   styleOverrides: labelStyleSchema,
   text: z.string(),
@@ -128,6 +133,7 @@ const assetSchema = z.object({
   width: z.number().positive().finite(),
   height: z.number().positive().finite(),
   labelBackgroundName: z.string().trim().min(1).optional(),
+  labelIconName: z.string().trim().min(1).optional(),
 });
 
 const fontSchema = z.object({
@@ -239,6 +245,10 @@ const projectDocumentSchema = z.object({
       context.addIssue({ code: "custom", message: `Unknown label archetype: ${object.archetypeId}`, path: ["objects", index, "archetypeId"] });
     }
     if (object.type === "label") validateLabelStyleReferences(object.styleOverrides, ["objects", index, "styleOverrides"]);
+    const iconAssetId = object.type === "label" && object.icon?.type === "asset" ? object.icon.assetId : null;
+    if (iconAssetId && !project.assets.some((asset) => asset.id === iconAssetId && asset.labelIconName)) {
+      context.addIssue({ code: "custom", message: `Unknown label icon asset: ${iconAssetId}`, path: ["objects", index, "icon"] });
+    }
     if (object.type === "area" || object.type === "path") {
       if (object.labelArchetypeId && !archetypeIds.has(object.labelArchetypeId)) {
         context.addIssue({ code: "custom", message: `Unknown label archetype: ${object.labelArchetypeId}`, path: ["objects", index, "labelArchetypeId"] });
@@ -267,6 +277,7 @@ export type LabelStyle = z.infer<typeof labelStyleSchema>;
 export type LabelAlignment = z.infer<typeof labelAlignmentSchema>;
 export type LabelFont = z.infer<typeof labelFontSchema>;
 export type LabelBackground = z.infer<typeof labelBackgroundSchema>;
+export type LabelIcon = z.infer<typeof labelIconSchema>;
 export type ScaleCalibration = z.infer<typeof scaleCalibrationSchema>;
 export type Layer = z.infer<typeof layerSchema>;
 export type Point = z.infer<typeof pointSchema>;
@@ -277,7 +288,7 @@ export function isAssetReferenced(project: ProjectDocument, assetId: string): bo
     || (project.labelArchetypes ?? []).some((archetype) => matches(archetype.style.background))
     || project.objects.some((object) => object.type === "image"
       ? object.assetId === assetId || object.maskAssetId === assetId
-      : object.type === "label" ? (matches(object.background) || matches(object.styleOverrides.background))
+      : object.type === "label" ? (matches(object.background) || matches(object.styleOverrides.background) || (object.icon?.type === "asset" && object.icon.assetId === assetId))
         : (object.type === "area" || object.type === "path") && matches(object.labelStyle?.background));
 }
 

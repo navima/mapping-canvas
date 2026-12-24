@@ -771,6 +771,24 @@ export default function App() {
     }
   }
 
+  async function importLabelIcon(file: File) {
+    const projectId = document.id;
+    try {
+      const imported = await importImageFile(file);
+      if (documentRef.current.id !== projectId) return;
+      assetStore.set(imported.asset.id, imported.data);
+      try {
+        execute({ type: "asset.add", asset: { ...imported.asset, labelIconName: file.name } });
+      } catch (error) {
+        assetStore.delete(imported.asset.id);
+        throw error;
+      }
+      setImageImportStatus(`Added icon ${file.name}`);
+    } catch (error) {
+      setImageImportStatus(error instanceof Error ? error.message : `Unable to import ${file.name}`);
+    }
+  }
+
   function commitDescriptionDraft() {
     const draft = descriptionDraftRef.current;
     descriptionDraftRef.current = null;
@@ -1457,6 +1475,10 @@ export default function App() {
                   <NumericInput label="Endpoint X" aria-label="Leader endpoint X" step="1" value={selectedLabel.leaderEnd.x} onChange={(event) => { const x = Number(event.currentTarget.value); if (Number.isFinite(x)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, x }); }} />
                   <NumericInput label="Endpoint Y" aria-label="Leader endpoint Y" step="1" value={selectedLabel.leaderEnd.y} onChange={(event) => { const y = Number(event.currentTarget.value); if (Number.isFinite(y)) updateLabelLeaderEnd(selectedLabel.id, { ...selectedLabel.leaderEnd!, y }); }} />
                 </div>}
+                <DropdownInput label="Icon" aria-label="Label icon" value={selectedLabel.icon?.type === "builtin" ? "builtin:poi" : selectedLabel.icon?.type === "asset" ? selectedLabel.icon.assetId : "none"} onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  execute({ type: "object.update", objectId: selectedLabel.id, updates: { icon: value === "none" ? null : value === "builtin:poi" ? { type: "builtin", name: "poi" } : { type: "asset", assetId: value } } });
+                }}><option value="none">None</option><option value="builtin:poi">Point of interest</option>{document.assets.filter((asset) => asset.labelIconName).map((asset) => <option key={asset.id} value={asset.id}>{asset.labelIconName}</option>)}</DropdownInput>
                 <SliderInput label="Rotation" aria-label="Rotation" min="-180" max="180" step="1" value={rotationDraft?.objectId === selectedLabel.id ? rotationDraft.rotation : selectedLabel.rotation} onChange={(event) => setRotationDraft({ objectId: selectedLabel.id, rotation: Number(event.currentTarget.value) })} onPointerUp={commitRotationDraft} onKeyUp={commitRotationDraft} onBlur={commitRotationDraft} />
                 <MultilineInput label="Text" ref={labelTextInputRef} aria-label="Label text" rows={3} value={textDraft?.objectId === selectedLabel.id ? textDraft.text : selectedLabel.text} onChange={(event) => setTextDraft({ objectId: selectedLabel.id, text: event.currentTarget.value })} onBlur={commitTextDraft} />
                 <NumericInput label="World size" aria-label="Label world size" key={`${selectedLabel.id}-culling-size-${selectedLabel.cullingSize ?? selectedLabel.fontSize}`} min="0" step="any" defaultValue={selectedLabel.cullingSize ?? selectedLabel.fontSize} onBlur={(event) => { const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value) && value > 0) execute({ type: "object.update", objectId: selectedLabel.id, updates: { cullingSize: value } }); else event.currentTarget.value = String(selectedLabel.cullingSize ?? selectedLabel.fontSize); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
@@ -1654,6 +1676,19 @@ export default function App() {
                   return <li key={asset.id}>
                     <div className="image-list-details"><span className="image-list-name" title={name}>{name}</span><span>{formatAssetSize(assetStore.get(asset.id)?.size ?? (assetStore.getMask(asset.id) ? asset.width * asset.height * 4 : undefined))} · {referenced ? "Referenced" : "Not referenced"}</span></div>
                     <button className="small-icon-button" type="button" title={referenced ? "Referenced images cannot be deleted" : `Delete ${name}`} aria-label={`Delete ${name}`} disabled={referenced} onClick={() => execute({ type: "asset.remove", assetId: asset.id })}><Trash2 size={15} /></button>
+                  </li>;
+                })}
+              </ul>}
+            </div>
+            <div className="setting-item image-setting">
+              <span className="setting-name">Label icons</span>
+              <label className="font-import">Add icon<input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="Add project icon" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void trackImageOperation(() => importLabelIcon(file)); }} /></label>
+              {document.assets.filter((asset) => asset.labelIconName).length === 0 ? <span className="image-list-empty">No custom icons</span> : <ul className="image-list">
+                {document.assets.filter((asset) => asset.labelIconName).map((asset) => {
+                  const referenced = isAssetReferenced(document, asset.id);
+                  return <li key={asset.id}>
+                    <div className="image-list-details"><span className="image-list-name" title={asset.labelIconName}>{asset.labelIconName}</span><span>{formatAssetSize(assetStore.get(asset.id)?.size)} · {referenced ? "Referenced" : "Not referenced"}</span></div>
+                    <button className="small-icon-button" type="button" title={referenced ? "Referenced icons cannot be deleted" : `Delete icon ${asset.labelIconName}`} aria-label={`Delete icon ${asset.labelIconName}`} disabled={referenced} onClick={() => execute({ type: "asset.remove", assetId: asset.id })}><Trash2 size={15} /></button>
                   </li>;
                 })}
               </ul>}

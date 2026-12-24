@@ -14,6 +14,18 @@ type TextWidthMeasure = (text: string, fontSize: number, fontFamily: LabelFont, 
 
 let measurementContext: CanvasRenderingContext2D | null | undefined;
 
+export const labelIconSize = 20;
+
+export function getLabelVisualPosition(position: Point, hasIcon: boolean, hasLeader: boolean, cameraScale: number, rotation: number, anchorOffset: number, hitX: number): Point {
+  if (!hasIcon || hasLeader) return position;
+  const radians = rotation * Math.PI / 180;
+  const distance = labelIconSize / 2 + 8 - hitX + anchorOffset;
+  return {
+    x: position.x + (distance * Math.cos(radians) - anchorOffset) / cameraScale,
+    y: position.y + distance * Math.sin(radians) / cameraScale,
+  };
+}
+
 export function getLabelTextScale(fontSize: number): number {
   return Math.min(1, fontSize / 18);
 }

@@ -28,6 +28,8 @@ The current project and its imported images and fonts are automatically stored i
 
 Select an image and choose Paint image mask to hide or restore parts of it. The image properties provide circular and square brushes, size, hardness, and a Clear mask action. Masks are non-destructive, saved with the project, and each completed stroke is undoable.
 
+Labels can display a built-in point-of-interest icon or a custom icon. Add PNG, JPEG, or WebP icons under Project Settings, then select one in a label's properties. Icons are centered on the label position, or on its leader endpoint when a leader line is enabled. Custom icons are stored in the project and can be reused by multiple labels.
+
 ## Deployment
 
 Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.

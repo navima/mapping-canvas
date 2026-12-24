@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Circle, Group, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
+import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text, TextPath } from "react-konva";
 import type { Group as KonvaGroup } from "konva/lib/Group";
 import type { Line as KonvaLine } from "konva/lib/shapes/Line";
 import type { Stage as KonvaStage } from "konva/lib/Stage";
-import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
+import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type LabelIcon, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
 import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, getWheelZoomFactor, maximumCameraScale, minimumCameraScale, panCameraByPixels, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
@@ -11,13 +11,36 @@ import CanvasImageRenderer from "./CanvasImageRenderer";
 import SelectionOutline from "./SelectionOutline";
 import { getMaskBrushInProjectSpace, getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
 import { getAreaGeometry, getAreaScreenSize, getAreaViewportCoverage, getGeometryCullingBounds, getImageScreenSize, getPathLabelRibbon, getPathTextData, getPathTextPoints, getUprightPathTextPoints, getVisiblePathPoints, isOutsideViewport, nearestGeometrySegment, type CullingBounds } from "./geometry";
-import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getPositionPreservingLabelAnchor } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelCollider, getLabelLetterSpacing, getLabelPadding, getLabelTextCenterOffset, getLabelTextScale, getLabelVisualPosition, getPositionPreservingLabelAnchor, labelIconSize } from "./labelLayout";
 
 const measurementEpsilon = 1;
 const measurementScreenEpsilon = 15;
 const areaFillFadeStartCoverage = 0.1;
 const areaFillFadeEndCoverage = 0.5;
 const areaPatternImages = new Map<string, HTMLCanvasElement>();
+
+function LabelIconVisual({ icon, position, cameraScale, assetStore, id }: { icon: LabelIcon; position: Point; cameraScale: number; assetStore: AssetStore; id: string }) {
+  const blob = icon.type === "asset" ? assetStore.get(icon.assetId) : undefined;
+  const [loaded, setLoaded] = useState<{ source: Blob; image: HTMLImageElement } | null>(null);
+  useEffect(() => {
+    if (!blob) return;
+    let active = true;
+    const url = URL.createObjectURL(blob);
+    const image = new window.Image();
+    image.onload = () => { if (active) setLoaded({ source: blob, image }); };
+    image.src = url;
+    return () => { active = false; URL.revokeObjectURL(url); };
+  }, [blob]);
+  const image = loaded && loaded.source === blob ? loaded.image : null;
+  const width = image ? labelIconSize * Math.min(1, image.naturalWidth / image.naturalHeight) : labelIconSize;
+  const height = image ? labelIconSize * Math.min(1, image.naturalHeight / image.naturalWidth) : labelIconSize;
+  return <Group id={`label-icon-${id}`} x={position.x} y={position.y} scaleX={1 / cameraScale} scaleY={1 / cameraScale} listening={false}>
+    {icon.type === "builtin" ? <>
+      <Circle radius={labelIconSize / 2} fill="#ffffff" stroke="#26332d" strokeWidth={2} />
+      <Circle radius={4} fill="#26332d" />
+    </> : image && <KonvaImage image={image} x={-width / 2} y={-height / 2} width={width} height={height} imageSmoothingEnabled />}
+  </Group>;
+}
 
 function getAreaStripePattern(color: string): HTMLCanvasElement | undefined {
   const cached = areaPatternImages.get(color);
@@ -480,7 +503,7 @@ export default function CanvasViewport({
     } else if (object.type === "label") {
       const style = resolveLabelStyle(document, object);
       const collider = getLabelCollider(object.text, style.fontSize, style.fontFamily, style.letterSpacing);
-      screenPadding += 2 * (collider.width + collider.height + style.glowBlur + style.glowSize);
+      screenPadding += labelIconSize * 2 + 2 * (collider.width + collider.height + style.glowBlur + style.glowSize);
     }
     if (object.type === "label" && object.leaderEnd) {
       bounds.minX = Math.min(bounds.minX, object.leaderEnd.x);
@@ -557,8 +580,11 @@ export default function CanvasViewport({
           const padding = getLabelPadding(style.fontSize);
           const collider = getLabelCollider(text, style.fontSize, style.fontFamily, style.letterSpacing);
           const { hitX, hitWidth } = getLabelBounds(collider.width, style.alignment, style.fontSize, style.background);
-          const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
+          const anchorPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
+          const iconPosition = object.leaderEnd ?? anchorPosition;
+          if (object.icon && Math.hypot(position.x - iconPosition.x, position.y - iconPosition.y) * camera.scale <= labelIconSize / 2) return object;
           const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 2 * padding);
+          const labelPosition = getLabelVisualPosition(anchorPosition, Boolean(object.icon), Boolean(object.leaderEnd), camera.scale, rotation, anchorOffset, hitX);
           const angle = (-rotation * Math.PI) / 180;
           const deltaX = (position.x - labelPosition.x) * camera.scale - anchorOffset;
           const deltaY = (position.y - labelPosition.y) * camera.scale;
@@ -1180,11 +1206,12 @@ export default function CanvasViewport({
               const selected = selectedObjectIds.includes(object.id);
               const labelPosition = getPositionPreservingLabelAnchor({ ...object, ...style }, text, undefined, style.fontSize, style.letterSpacing, camera.scale);
               const anchorOffset = getLabelAnchorOffset(style.alignment, collider.width - 2 * padding);
-              const position = previewPosition ?? labelPosition;
+              const anchorPosition = previewPosition ?? labelPosition;
               const glowLayerCount = style.glowEnabled ? Math.ceil(style.glowStrength) : 0;
               const textScale = getLabelTextScale(style.fontSize);
               const letterSpacing = getLabelLetterSpacing(style.fontSize, style.letterSpacing) / textScale;
               const leaderEnd = leaderPreview?.objectId === object.id ? leaderPreview.point : object.leaderEnd;
+              const position = getLabelVisualPosition(anchorPosition, Boolean(object.icon), Boolean(leaderEnd), camera.scale, rotation, anchorOffset, hitX);
               const labelCenter = getLabelCenterPosition(
                 position,
                 rotation,
@@ -1196,6 +1223,7 @@ export default function CanvasViewport({
               return (
                 <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} visible={!culledObjectIds.has(object.id)}>
                   {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
+                  {object.icon && <LabelIconVisual icon={object.icon} position={leaderEnd ?? anchorPosition} cameraScale={camera.scale} assetStore={assetStore} id={object.id} />}
                   <Group
                   id={`label-${object.id}`}
                   x={position.x + anchorOffset / camera.scale}

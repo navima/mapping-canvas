@@ -1,4 +1,4 @@
-import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveLabelArchetypeStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveLabelArchetypeStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelIcon, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
 
 export type CanvasObjectUpdates = {
   name?: string;
@@ -10,6 +10,7 @@ export type CanvasObjectUpdates = {
   visible?: boolean;
   description?: string;
   leaderEnd?: Point | null;
+  icon?: LabelIcon | null;
   archetypeId?: string;
   text?: string;
   label?: string;
@@ -49,6 +50,7 @@ export type EditorCommand =
   | { type: "image.replace"; objectId: string; asset: ProjectAsset }
   | { type: "image.mask"; objectId: string; asset: ProjectAsset | null }
   | { type: "asset.remove"; assetId: string }
+  | { type: "asset.add"; asset: ProjectAsset }
   | { type: "label-background.add"; objectId: string; asset: ProjectAsset }
   | { type: "object.remove"; objectId: string }
   | { type: "object.update"; objectId: string; updates: CanvasObjectUpdates }
@@ -76,6 +78,10 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     if (!document.assets.some((asset) => asset.id === command.assetId)) throw new Error(`Unknown asset: ${command.assetId}`);
     if (isAssetReferenced(document, command.assetId)) throw new Error(`Asset is referenced: ${command.assetId}`);
     return parseProjectDocument({ ...document, assets: document.assets.filter((asset) => asset.id !== command.assetId) });
+  }
+  if (command.type === "asset.add") {
+    if (document.assets.some((asset) => asset.id === command.asset.id)) throw new Error(`Asset already exists: ${command.asset.id}`);
+    return parseProjectDocument({ ...document, assets: [...document.assets, command.asset] });
   }
 
   if (command.type === "project.rename") {

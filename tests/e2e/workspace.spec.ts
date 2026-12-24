@@ -32,6 +32,62 @@ function canvasCamera(page: Page) {
   });
 }
 
+test("reuses and restores label icons at label positions and leader endpoints", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 350, y: 220 } });
+  const icon = page.getByRole("combobox", { name: "Label icon" });
+  await icon.selectOption("builtin:poi");
+  const iconDetails = () => page.evaluate(() => {
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{ id: () => string; x: () => number; y: () => number; find: (selector: string) => unknown[] }> }> } }).Konva;
+    const node = konva.stages[0].find("Group").find((group) => group.id().startsWith("label-icon-"));
+    return node ? { x: node.x(), y: node.y(), images: node.find("Image").length } : null;
+  });
+  await expect.poll(iconDetails).not.toBeNull();
+  const original = await iconDetails();
+  expect(original).toMatchObject({
+    x: Number(await page.getByRole("spinbutton", { name: "Position X", exact: true }).inputValue()),
+    y: Number(await page.getByRole("spinbutton", { name: "Position Y", exact: true }).inputValue()),
+  });
+  await page.getByRole("checkbox", { name: "Label leader line" }).check();
+  await expect.poll(iconDetails).not.toEqual(original);
+  const endpoint = { x: Number(await page.getByRole("spinbutton", { name: "Leader endpoint X" }).inputValue()), y: Number(await page.getByRole("spinbutton", { name: "Leader endpoint Y" }).inputValue()) };
+  await expect.poll(iconDetails).toEqual({ ...endpoint, images: 0 });
+
+  const png = await page.evaluate(async () => {
+    const image = document.createElement("canvas");
+    image.width = 8; image.height = 16;
+    image.getContext("2d")!.fillRect(0, 0, 8, 16);
+    const blob = await new Promise<Blob>((resolve, reject) => image.toBlob((result) => result ? resolve(result) : reject(new Error("PNG encoding failed")), "image/png"));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await page.getByRole("button", { name: "Open project settings" }).click();
+  await page.getByLabel("Add project icon").setInputFiles({ name: "Marker.png", mimeType: "image/png", buffer: Buffer.from(png) });
+  await expect(icon.locator("option", { hasText: "Marker.png" })).toHaveCount(1);
+  await icon.selectOption({ label: "Marker.png" });
+  await expect.poll(iconDetails).toEqual({ ...endpoint, images: 1 });
+  await expect(page.getByRole("button", { name: "Delete icon Marker.png" })).toBeDisabled();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(icon).toHaveValue("builtin:poi");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(icon.locator("option:checked")).toHaveText("Marker.png");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 500, y: 350 } });
+  await page.getByRole("textbox", { name: "Label text" }).fill("Second");
+  await page.getByRole("textbox", { name: "Label text" }).blur();
+  await icon.selectOption({ label: "Marker.png" });
+  await expect(page.getByRole("button", { name: "Delete icon Marker.png" })).toBeDisabled();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  await page.getByLabel("Open project file").setInputFiles({ name: "icons.maproj", mimeType: "application/zip", buffer: readFileSync((await download.path())!) });
+  await page.getByRole("button", { name: "New label, label, Labels" }).click();
+  await expect(icon.locator("option:checked")).toHaveText("Marker.png");
+  await expect.poll(iconDetails).toEqual({ ...endpoint, images: 1 });
+});
+
 test("preserves the camera position and zoom across reloads", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");

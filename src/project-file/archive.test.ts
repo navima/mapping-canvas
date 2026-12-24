@@ -6,6 +6,16 @@ import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "./archive";
 
 describe("project archive", () => {
+  it("round-trips custom label icons and their bytes", async () => {
+    const project = createProject();
+    const asset = { id: "icon", mediaType: "image/webp" as const, width: 4, height: 8, labelIconName: "Marker.png" };
+    const label = { id: "label", type: "label" as const, layerId: project.layers[0].id, position: { x: 1, y: 2 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Town", fontSize: 18, color: "#000000", alignment: "left" as const, icon: { type: "asset" as const, assetId: asset.id } };
+    const source = new AssetStore();
+    source.set(asset.id, new Blob([new Uint8Array([1, 2, 3])], { type: "image/webp" }));
+    const restored = new AssetStore();
+    expect(await readProjectArchive(await writeProjectArchive({ ...project, assets: [asset], objects: [label] }, source), restored)).toEqual({ ...project, assets: [asset], objects: [label] });
+    expect(restored.get(asset.id)?.size).toBe(3);
+  });
   it("round-trips path and area smoothness", async () => {
     const project = createProject();
     const base = { layerId: project.layers[0].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };

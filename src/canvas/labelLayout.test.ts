@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelTextCenterOffset, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
+import { getLabelAnchorOffset, getLabelBackgroundHeight, getLabelCenterPosition, getLabelTextCenterOffset, getLabelVisualPosition, getPositionPreservingLabelAnchor, getLabelTextBoxWidth } from "./labelLayout";
 
 const measureByCharacter = (text: string) => text.length * 10;
 
 describe("label text anchoring", () => {
+  it("offsets icon labels in screen space while preserving leader and rotated anchors", () => {
+    const position = { x: 100, y: 50 };
+    expect(getLabelVisualPosition(position, false, false, 2, 0, 0, -10)).toEqual(position);
+    expect(getLabelVisualPosition(position, true, true, 2, 0, 0, -10)).toEqual(position);
+    expect(getLabelVisualPosition(position, true, false, 2, 0, 50, -10)).toEqual({ x: 114, y: 50 });
+    const rotated = getLabelVisualPosition(position, true, false, 2, 90, 50, -10);
+    expect(rotated.x).toBeCloseTo(75);
+    expect(rotated.y).toBeCloseTo(89);
+  });
   it("sizes the background to each text line with padding", () => {
     expect(getLabelBackgroundHeight("Town", 18)).toBe(28);
     expect(getLabelBackgroundHeight("Town\nHarbor", 18)).toBe(46);

@@ -4,6 +4,20 @@ import { createProject } from "./createProject";
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle } from "./document";
 
 describe("project document foundation", () => {
+  it("validates reusable label icon references and prevents deleting icons in use", () => {
+    const project = createProject();
+    const label = { id: "label", type: "label" as const, layerId: project.layers[0].id, position: { x: 1, y: 2 }, rotation: 0, zOrder: 0, styleOverrides: {}, text: "Town", fontSize: 18, color: "#000000", alignment: "left" as const };
+    const asset = { id: "icon", mediaType: "image/webp" as const, width: 10, height: 20, labelIconName: "Marker" };
+    const icon = { type: "asset" as const, assetId: asset.id };
+    expect(() => parseProjectDocument({ ...project, objects: [{ ...label, icon }] })).toThrow("Unknown label icon asset");
+    expect(() => parseProjectDocument({ ...project, assets: [{ ...asset, labelIconName: undefined }], objects: [{ ...label, icon }] })).toThrow("Unknown label icon asset");
+    const withAsset = applyCommand(parseProjectDocument({ ...project, objects: [label] }), { type: "asset.add", asset });
+    const withIcon = applyCommand(withAsset, { type: "object.update", objectId: label.id, updates: { icon } });
+    expect(isAssetReferenced(withIcon, asset.id)).toBe(true);
+    expect(() => applyCommand(withIcon, { type: "asset.remove", assetId: asset.id })).toThrow("Asset is referenced");
+    expect(applyCommand(withIcon, { type: "object.update", objectId: label.id, updates: { icon: { type: "builtin", name: "poi" } } }).objects[0]).toMatchObject({ icon: { type: "builtin", name: "poi" } });
+    expect(isAssetReferenced(applyCommand(withIcon, { type: "object.update", objectId: label.id, updates: { icon: null } }), asset.id)).toBe(false);
+  });
   it("preserves empty objects, positions, and descriptions", () => {
     const project = createProject();
     const empty = {
