@@ -61,6 +61,10 @@ export function zoomCameraAtPoint(
   };
 }
 
+export function getWheelZoomFactor(deltaY: number, isTrackpadPinch: boolean): number {
+  return Math.exp(-deltaY * (isTrackpadPinch ? 0.05 : 0.001));
+}
+
 export function panCameraByPixels(
   camera: CameraTransform,
   delta: Point,

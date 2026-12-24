@@ -6,7 +6,7 @@ import type { Stage as KonvaStage } from "konva/lib/Stage";
 import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, panCameraByPixels, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, getWheelZoomFactor, maximumCameraScale, minimumCameraScale, panCameraByPixels, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import SelectionOutline from "./SelectionOutline";
 import { getMaskBrushInProjectSpace, getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
@@ -427,7 +427,7 @@ export default function CanvasViewport({
       const nextCamera = isTrackpadPan
         ? panCameraByPixels(currentCamera, { x: event.deltaX, y: event.deltaY })
         : (() => {
-            const scaleFactor = Math.exp(-event.deltaY * (isTrackpadPinch ? 0.01 : 0.001));
+            const scaleFactor = getWheelZoomFactor(event.deltaY, isTrackpadPinch);
             return zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor);
           })();
       const interaction = interactionRef.current;
