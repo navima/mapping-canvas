@@ -32,6 +32,10 @@ Select an image and choose Paint image mask to hide or restore parts of it. The 
 
 Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.
 
+## PWA
+
+Production builds include an installable web app manifest and an offline service worker. The app shell and bundled assets are cached for offline use; project data remains in browser local storage.
+
 ## Architecture
 
 - `src/app`: workspace shell and panels.
