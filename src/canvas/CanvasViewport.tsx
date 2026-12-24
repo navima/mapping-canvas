@@ -6,7 +6,7 @@ import type { Stage as KonvaStage } from "konva/lib/Stage";
 import { resolveAreaLabelStyle, resolveLabelStyle, resolvePathLabelStyle, type ImageObject, type LabelAlignment, type LabelBackground, type Point, type ProjectDocument, type ResolvedLabelStyle } from "../editor/model/document";
 import { AssetStore } from "../assets/assetStore";
 import papyrus from "../assets/papyrus.jpg";
-import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
+import { centerCameraOnBounds, formatDistanceScale, getDistanceScale, maximumCameraScale, minimumCameraScale, panCameraByPixels, pinchCameraAtPoint, screenToProject, zoomCameraAtPoint, type CameraTransform } from "./camera";
 import CanvasImageRenderer from "./CanvasImageRenderer";
 import SelectionOutline from "./SelectionOutline";
 import { getMaskBrushInProjectSpace, getMaskBrushStampPoints, imageLocalPoint, maskStrokeMayTouchImage, type MaskBrush } from "./imageMask";
@@ -420,15 +420,23 @@ export default function CanvasViewport({
       const bounds = container.getBoundingClientRect();
       const pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
       const currentCamera = cameraRef.current;
-      const scaleFactor = Math.exp(-event.deltaY * 0.001);
-      const zoomedCamera = zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor);
+      const isTrackpadPan = event.deltaMode === 0
+        && !event.ctrlKey
+        && Math.max(Math.abs(event.deltaX), Math.abs(event.deltaY)) < 100;
+      const isTrackpadPinch = event.deltaMode === 0 && event.ctrlKey;
+      const nextCamera = isTrackpadPan
+        ? panCameraByPixels(currentCamera, { x: event.deltaX, y: event.deltaY })
+        : (() => {
+            const scaleFactor = Math.exp(-event.deltaY * (isTrackpadPinch ? 0.01 : 0.001));
+            return zoomCameraAtPoint(currentCamera, pointer, currentCamera.scale * scaleFactor);
+          })();
       const interaction = interactionRef.current;
       if (interaction?.tool === "pan") {
         interaction.start = interaction.lastPosition;
-        interaction.cameraOrigin = zoomedCamera;
+        interaction.cameraOrigin = nextCamera;
       }
-      cameraRef.current = zoomedCamera;
-      onCameraChange(zoomedCamera);
+      cameraRef.current = nextCamera;
+      onCameraChange(nextCamera);
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
