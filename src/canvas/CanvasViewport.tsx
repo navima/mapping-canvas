@@ -331,12 +331,10 @@ export default function CanvasViewport({
   const cameraRef = useRef(camera);
   const focusAnimationRef = useRef<number | null>(null);
   const focusAnimationCamerasRef = useRef(new Set<CameraTransform>());
-  const cullingThresholdRef = useRef(cullingThresholdPixels);
   const documentRef = useRef(document);
   const reportedCulledObjectsRef = useRef<Set<string> | null>(null);
   const fittedRequestRef = useRef<number | null>(null);
   cameraRef.current = camera;
-  cullingThresholdRef.current = cullingThresholdPixels;
   documentRef.current = document;
 
   const cancelFocusAnimation = useCallback(() => {
@@ -379,9 +377,19 @@ export default function CanvasViewport({
     const bounds = (labelNode ?? geometryNode ?? objectNode).getClientRect({ relativeTo: worldGroup, skipStroke: !labelNode, skipShadow: !labelNode });
     const fitScale = Math.min(bounds.width > 0 ? size.width * 0.8 / bounds.width : Infinity, bounds.height > 0 ? size.height * 0.8 / bounds.height : Infinity);
     const object = documentRef.current.objects.find((item) => item.id === focusRequest.objectId);
-    const labelScale = object?.type === "label" ? cullingThresholdRef.current / (object.cullingSize ?? object.fontSize) : 0;
-    const scale = labelNode ? Math.min(maximumCameraScale, Math.max(cameraRef.current.scale, labelScale)) : !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
-    const focusedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, bounds, size);
+    const scale = object?.type === "label"
+      ? Math.max(minimumCameraScale, Math.min(maximumCameraScale, Math.min(size.width, size.height) * 0.8 / (object.cullingSize ?? object.fontSize)))
+      : !Number.isFinite(fitScale) ? cameraRef.current.scale : fitScale;
+    // Label visuals stay screen-sized, so their world-space offset changes with zoom.
+    const focusBounds = object?.type === "label" && labelNode
+      ? {
+          x: object.position.x + (bounds.x + bounds.width / 2 - object.position.x) * cameraRef.current.scale / scale,
+          y: object.position.y + (bounds.y + bounds.height / 2 - object.position.y) * cameraRef.current.scale / scale,
+          width: 0,
+          height: 0,
+        }
+      : bounds;
+    const focusedCamera = centerCameraOnBounds({ ...cameraRef.current, scale }, focusBounds, size);
     const startCamera = cameraRef.current;
     const viewportCenter = { x: size.width / 2, y: size.height / 2 };
     const startCenter = screenToProject(viewportCenter, startCamera);

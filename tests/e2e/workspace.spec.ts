@@ -750,8 +750,12 @@ test("warns when local project storage is unavailable", async ({ page }) => {
 function canvasFocus(page: Page) {
   return page.evaluate(() => {
     type Bounds = { x: number; y: number; width: number; height: number };
+    type ObjectGroup = {
+      getClientRect: (options: { relativeTo: WorldGroup }) => Bounds;
+      find: (selector: string) => Array<{ id: () => string; getClientRect: (options: { relativeTo: WorldGroup }) => Bounds }>;
+    };
     type WorldGroup = {
-      getChildren: () => Array<{ getClientRect: (options: { relativeTo: WorldGroup }) => Bounds }>;
+      getChildren: () => ObjectGroup[];
       scaleX: () => number;
       scaleY: () => number;
       x: () => number;
@@ -760,7 +764,8 @@ function canvasFocus(page: Page) {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => WorldGroup[] }> } }).Konva;
     const world = konva.stages[0].find("Group")[0];
     const object = world.getChildren()[0];
-    const bounds = object.getClientRect({ relativeTo: world });
+    const label = object.find("Group").find((node) => node.id().startsWith("label-") && !node.id().startsWith("label-icon-"));
+    const bounds = (label ?? object).getClientRect({ relativeTo: world });
     const canvas = document.querySelector("[data-canvas-host]")!.getBoundingClientRect();
     return {
       scale: world.scaleX(),
@@ -928,15 +933,49 @@ test("double-clicking an object in the list focuses it in the canvas", async ({ 
   await canvas.hover();
   await page.mouse.wheel(0, -200);
   await expect.poll(() => canvasScale(page)).toBeGreaterThan(1);
-  const initialScale = await canvasScale(page);
+  const bounds = await canvas.boundingBox();
+  const expectedScale = Math.min(bounds!.width, bounds!.height) * 0.8 / 18;
   await objectRow.dblclick();
 
   await expect.poll(async () => {
     const focus = await canvasFocus(page);
     return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
   }).toBeLessThan(1);
-  expect((await canvasFocus(page)).scale).toBe(initialScale);
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(expectedScale, 4);
   await objectRow.dblclick();
+  await expect.poll(async () => {
+    const focus = await canvasFocus(page);
+    return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+  }).toBeLessThan(1);
+});
+
+test("label focus fits world size when zooming in and out and respects camera limits", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await canvas.click({ position: { x: 660, y: 420 } });
+  const objectRow = page.getByRole("button", { name: "New label, label, Labels" });
+  const worldSize = page.getByRole("spinbutton", { name: "Label world size" });
+  const bounds = await canvas.boundingBox();
+  const focusDiameter = Math.min(bounds!.width, bounds!.height) * 0.8;
+
+  for (const [size, expectedScale] of [[10, focusDiameter / 10], [1000, focusDiameter / 1000], [0.000001, 40000], [1000000000, 0.1]]) {
+    await worldSize.fill(String(size));
+    await worldSize.press("Enter");
+    await objectRow.dblclick();
+    await expect.poll(() => canvasScale(page)).toBeCloseTo(expectedScale, 4);
+    await expect.poll(async () => {
+      const focus = await canvasFocus(page);
+      return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
+    }).toBeLessThan(1);
+  }
+
+  await worldSize.fill("1000");
+  await worldSize.press("Enter");
+  await page.getByRole("combobox", { name: "Label icon" }).selectOption("builtin:poi");
+  await page.getByRole("checkbox", { name: "Label leader line" }).check();
+  await objectRow.dblclick();
+  await expect.poll(() => canvasScale(page)).toBeCloseTo(focusDiameter / 1000, 4);
   await expect.poll(async () => {
     const focus = await canvasFocus(page);
     return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
@@ -3546,7 +3585,7 @@ test("culls small areas, images and labels while keeping focus and editing usabl
   await labelRow.dblclick();
   await expect.poll(() => canvasScale(page)).toBeGreaterThanOrEqual(1.2);
   await expect.poll(async () => (await visibility()).label).toBe(true);
-  await expect(culledIndicators).toHaveCount(0);
+  await expect(labelRow).not.toHaveAttribute("aria-description");
   await expect(worldSize).toHaveValue("10");
   await page.getByRole("button", { name: "Undo" }).click();
   await page.getByRole("button", { name: "Undo" }).click();
