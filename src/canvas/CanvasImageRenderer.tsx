@@ -15,10 +15,11 @@ type CanvasImageRendererProps = {
   visible: boolean;
   camera: CameraTransform;
   viewport: { width: number; height: number };
+  interfaceScale: number;
   onNodeChange: (node: KonvaGroup | null) => void;
 };
 
-export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, visible, camera, viewport, onNodeChange }: CanvasImageRendererProps) {
+export default function CanvasImageRenderer({ object, assetStore, position, rotation, selected, visible, camera, viewport, interfaceScale, onNodeChange }: CanvasImageRendererProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [maskedImage, setMaskedImage] = useState<{ image: HTMLImageElement; mask: Blob | HTMLCanvasElement; canvas: HTMLCanvasElement } | null>(null);
   const blob = assetStore.get(object.assetId);
@@ -77,6 +78,7 @@ export default function CanvasImageRenderer({ object, assetStore, position, rota
         rotation={rotation}
         camera={camera}
         viewport={viewport}
+        interfaceScale={interfaceScale}
       />}
     </Group>
   );

@@ -225,7 +225,7 @@ function getPathDistances(points: Point[]): number[] {
   return distances;
 }
 
-export function clipSelectionOutline(points: Point[], viewport: { width: number; height: number }): { points: Point[]; dashOffset: number }[] {
+export function clipSelectionOutline(points: Point[], viewport: { width: number; height: number }, padding = 2): { points: Point[]; dashOffset: number }[] {
   if (viewport.width <= 0 || viewport.height <= 0) return [];
   const fragments: { points: Point[]; dashOffset: number }[] = [];
   let distance = 0;
@@ -238,7 +238,7 @@ export function clipSelectionOutline(points: Point[], viewport: { width: number;
     const length = Math.hypot(deltaX, deltaY);
     let first = 0;
     let last = 1;
-    for (const [direction, offset] of [[-deltaX, start.x + 2], [deltaX, viewport.width + 2 - start.x], [-deltaY, start.y + 2], [deltaY, viewport.height + 2 - start.y]]) {
+    for (const [direction, offset] of [[-deltaX, start.x + padding], [deltaX, viewport.width + padding - start.x], [-deltaY, start.y + padding], [deltaY, viewport.height + padding - start.y]]) {
       if (direction === 0) {
         if (offset < 0) {
           first = 1;
@@ -266,10 +266,11 @@ export function getSelectionOutline(
   points: Point[],
   smoothness: number,
   closed: boolean,
-  transform: { position: Point; rotation: number; camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number } },
+  transform: { position: Point; rotation: number; camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number }; clipPadding?: number },
 ): { points: Point[]; dashOffset: number }[] {
   if (points.length < 2) return [];
   const { position, camera, viewport } = transform;
+  const clipPadding = transform.clipPadding ?? 2;
   const angle = transform.rotation * Math.PI / 180;
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
@@ -288,8 +289,8 @@ export function getSelectionOutline(
     if (controlPoints.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return;
     const start = controlPoints[0];
     const end = controlPoints[controlPoints.length - 1];
-    const outside = controlPoints.every((point) => point.x < -2) || controlPoints.every((point) => point.x > viewport.width + 2)
-      || controlPoints.every((point) => point.y < -2) || controlPoints.every((point) => point.y > viewport.height + 2);
+    const outside = controlPoints.every((point) => point.x < -clipPadding) || controlPoints.every((point) => point.x > viewport.width + clipPadding)
+      || controlPoints.every((point) => point.y < -clipPadding) || controlPoints.every((point) => point.y > viewport.height + clipPadding);
     const chord = Math.hypot(end.x - start.x, end.y - start.y);
     const polygonLength = controlPoints.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - controlPoints[index].x, point.y - controlPoints[index].y), 0);
     const deviation = chord === 0 ? polygonLength : Math.max(...controlPoints.map((point) => Math.abs((end.x - start.x) * (start.y - point.y) - (start.x - point.x) * (end.y - start.y)) / chord));
@@ -324,7 +325,7 @@ export function getSelectionOutline(
     outline.push(...screenPoints.slice(1));
     if (closed) outline.push(screenPoints[0]);
   }
-  return clipSelectionOutline(outline, viewport).map((fragment) => ({
+  return clipSelectionOutline(outline, viewport, clipPadding).map((fragment) => ({
     points: fragment.points.map(toLocal),
     dashOffset: fragment.dashOffset / camera.scale,
   }));

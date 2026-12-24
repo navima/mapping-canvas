@@ -307,6 +307,7 @@ export default function CanvasViewport({
     const fontSize = Number.parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize);
     return Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 2 : 8;
   });
+  const interfaceScale = cullingThresholdPixels / 8;
   const [dragPreview, setDragPreview] = useState<{ objectId: string; position: Point } | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
@@ -504,6 +505,14 @@ export default function CanvasViewport({
       const style = resolveLabelStyle(document, object);
       const collider = getLabelCollider(object.text, style.fontSize, style.fontFamily, style.letterSpacing);
       screenPadding += labelIconSize * 2 + 2 * (collider.width + collider.height + style.glowBlur + style.glowSize);
+      if (!readOnly && selectedObjectIds.includes(object.id)) {
+        const center = object.icon && object.leaderEnd ? object.leaderEnd : object.position;
+        const radius = (object.cullingSize ?? object.fontSize) / 2;
+        bounds.minX = Math.min(bounds.minX, center.x - radius);
+        bounds.minY = Math.min(bounds.minY, center.y - radius);
+        bounds.maxX = Math.max(bounds.maxX, center.x + radius);
+        bounds.maxY = Math.max(bounds.maxY, center.y + radius);
+      }
     }
     if (object.type === "label" && object.leaderEnd) {
       bounds.minX = Math.min(bounds.minX, object.leaderEnd.x);
@@ -512,7 +521,7 @@ export default function CanvasViewport({
       bounds.maxY = Math.max(bounds.maxY, object.leaderEnd.y);
     }
     return [object.id, { ...bounds, screenPadding }];
-  })), [document, renderObjects]);
+  })), [document, renderObjects, readOnly, selectedObjectIds]);
   const zoomCulledObjectIds = useMemo(() => new Set(renderObjects.filter((object) => {
     if (object.type === "image") return getImageScreenSize(object.width, object.height, draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation, camera.scale) < cullingThresholdPixels;
     if (object.type === "label") return (object.cullingSize ?? object.fontSize) * camera.scale < cullingThresholdPixels;
@@ -1105,7 +1114,7 @@ export default function CanvasViewport({
               if (object.type === "image") {
                 const position = previewPosition ?? object.position;
                 const rotation = draftRotation?.objectId === object.id ? draftRotation.rotation : object.rotation;
-                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectIds.includes(object.id)} visible={!culledObjectIds.has(object.id)} camera={camera} viewport={size} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
+                return <CanvasImageRenderer key={object.id} object={object} assetStore={assetStore} position={position} rotation={rotation} selected={selectedObjectIds.includes(object.id)} visible={!culledObjectIds.has(object.id)} camera={camera} viewport={size} interfaceScale={interfaceScale} onNodeChange={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} />;
               }
               if (object.type === "path" || object.type === "area") {
                 const position = previewPosition ?? object.position;
@@ -1153,7 +1162,7 @@ export default function CanvasViewport({
                       <>
                         <Line ref={(node) => { if (node) geometryRefs.current.set(object.id, node); else geometryRefs.current.delete(object.id); }} points={points} tension={smoothness} closed fill={object.fill} fillPriority={object.fillPattern === "stripes" ? "pattern" : "color"} fillPatternImage={object.fillPattern === "stripes" ? getAreaStripePattern(object.fill) as unknown as HTMLImageElement : undefined} fillPatternRepeat="repeat" fillPatternScaleX={1 / camera.scale} fillPatternScaleY={1 / camera.scale} opacity={getAreaFillOpacity(object.opacity, areaFillCoverage)} listening={areaFillCoverage < areaFillFadeEndCoverage} strokeEnabled={false} hitStrokeWidth={16 / camera.scale} lineJoin="round" />
                         <Line points={points} tension={smoothness} closed fillEnabled={false} stroke={object.outline} opacity={object.borderOpacity} strokeWidth={2 / camera.scale} hitStrokeWidth={16 / camera.scale} lineJoin="round" listening={false} />
-                        {selected && <SelectionOutline points={areaPoints} smoothness={smoothness} closed position={position} rotation={object.rotation} camera={camera} viewport={size} />}
+                        {selected && <SelectionOutline points={areaPoints} smoothness={smoothness} closed position={position} rotation={object.rotation} camera={camera} viewport={size} interfaceScale={interfaceScale} />}
                         {areaLabel && areaCenter && <AreaLabelVisual id={object.id} text={areaLabel} center={areaCenter} style={resolveAreaLabelStyle(document, object)} cameraScale={camera.scale} assetStore={assetStore} />}
                       </>
                     ) : (
@@ -1178,7 +1187,7 @@ export default function CanvasViewport({
                           shadowOpacity={Math.max(0, Math.min(1, pathLabelStyle.glowStrength - index))}
                           listening={false}
                         />)}
-                        {selected && <SelectionOutline points={pathPoints} smoothness={smoothness} position={position} rotation={object.rotation} camera={camera} viewport={size} />}
+                        {selected && <SelectionOutline points={pathPoints} smoothness={smoothness} position={position} rotation={object.rotation} camera={camera} viewport={size} interfaceScale={interfaceScale} />}
                       </>
                     )}
                     {selected && selectedObjectIds.length === 1 && object.points.map((point, index) => {
@@ -1222,6 +1231,7 @@ export default function CanvasViewport({
 
               return (
                 <Group key={object.id} ref={(node) => { if (node) objectRefs.current.set(object.id, node); else objectRefs.current.delete(object.id); }} visible={!culledObjectIds.has(object.id)}>
+                  {!readOnly && selected && <Circle name="label-world-size-indicator" x={object.icon && leaderEnd ? leaderEnd.x : anchorPosition.x} y={object.icon && leaderEnd ? leaderEnd.y : anchorPosition.y} radius={(object.cullingSize ?? object.fontSize) / 2} stroke="#789b50" strokeWidth={interfaceScale / camera.scale} dash={[4 * interfaceScale / camera.scale, 3 * interfaceScale / camera.scale]} listening={false} />}
                   {leaderEnd && <Line points={[labelCenter.x, labelCenter.y, leaderEnd.x, leaderEnd.y]} stroke="#45584b" strokeWidth={1.5 / camera.scale} listening={false} />}
                   {object.icon && <LabelIconVisual icon={object.icon} position={leaderEnd ?? anchorPosition} cameraScale={camera.scale} assetStore={assetStore} id={object.id} />}
                   <Group
@@ -1252,15 +1262,15 @@ export default function CanvasViewport({
                   {style.background && <LabelBackgroundPattern background={style.background} assetStore={assetStore} x={backgroundX} width={backgroundWidth} height={getLabelBackgroundHeight(text, style.fontSize)} fontSize={style.fontSize} />}
                   {selected && (
                     <Rect
-                      x={backgroundX - edgeWidth - 2}
-                      y={-padding / 2 - 2}
-                      width={backgroundWidth + 2 * edgeWidth + 4}
-                      height={getLabelBackgroundHeight(text, style.fontSize) + 4}
+                      x={backgroundX - edgeWidth - 2 * interfaceScale}
+                      y={-padding / 2 - 2 * interfaceScale}
+                      width={backgroundWidth + 2 * edgeWidth + 4 * interfaceScale}
+                      height={getLabelBackgroundHeight(text, style.fontSize) + 4 * interfaceScale}
                       fillEnabled={false}
                       stroke="#789b50"
-                      strokeWidth={1}
-                      dash={[4, 3]}
-                      cornerRadius={2}
+                      strokeWidth={interfaceScale}
+                      dash={[4 * interfaceScale, 3 * interfaceScale]}
+                      cornerRadius={2 * interfaceScale}
                       listening={false}
                     />
                   )}

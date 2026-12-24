@@ -1110,7 +1110,15 @@ export default function App() {
   async function copyCanvas() {
     try {
       if (!stageRef.current || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Image clipboard is unavailable");
-      const canvas = stageRef.current.toCanvas({ pixelRatio: 1 });
+      const indicators = stageRef.current.find(".label-world-size-indicator");
+      const visibility = indicators.map((indicator) => indicator.visible());
+      let canvas: HTMLCanvasElement;
+      try {
+        indicators.forEach((indicator) => indicator.visible(false));
+        canvas = stageRef.current.toCanvas({ pixelRatio: 1 });
+      } finally {
+        indicators.forEach((indicator, index) => indicator.visible(visibility[index]));
+      }
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Unable to capture canvas");
       context.globalCompositeOperation = "destination-over";

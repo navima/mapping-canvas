@@ -26,6 +26,13 @@ describe("viewport culling", () => {
 });
 
 describe("selection outline clipping", () => {
+  it("keeps a thicker outline just outside the viewport", () => {
+    const points = [{ x: -3, y: 10 }, { x: -3, y: 90 }];
+    const transform = { position: { x: 0, y: 0 }, rotation: 0, camera: { x: 0, y: 0, scale: 1 }, viewport: { width: 100, height: 100 } };
+    expect(getSelectionOutline(points, 0, false, transform)).toEqual([]);
+    expect(getSelectionOutline(points, 0, false, { ...transform, clipPadding: 4 })).toEqual([{ points, dashOffset: 0 }]);
+  });
+
   it("clips all visible fragments and preserves their dash offsets", () => {
     const fragments = clipSelectionOutline([{ x: -100, y: 25 }, { x: 200, y: 25 }, { x: 200, y: 75 }, { x: -100, y: 75 }], { width: 100, height: 100 });
     expect(fragments).toEqual([

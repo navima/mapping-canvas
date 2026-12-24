@@ -3225,11 +3225,13 @@ test("keeps label selection close to the background", async ({ page }) => {
   }
 });
 
-test("keeps selection outlines consistent across zoom levels", async ({ page }) => {
+test("scales selection outlines with the interface while keeping them consistent across zoom levels", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
   await page.getByRole("button", { name: "Add label" }).click();
   await canvas.click({ position: { x: 180, y: 140 } });
+  await page.getByRole("spinbutton", { name: "Label world size" }).fill("100");
+  await page.getByRole("spinbutton", { name: "Label world size" }).press("Enter");
 
   const pngBytes = await page.evaluate(async () => {
     const source = document.createElement("canvas");
@@ -3245,6 +3247,12 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
     element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: bounds.left + 300, clientY: bounds.top + 200 }));
   }, pngBytes);
   await expect(page.getByText("Added 1 image")).toBeVisible();
+  await page.getByRole("button", { name: "Draw region" }).click();
+  for (const point of [{ x: 200, y: 180 }, { x: 250, y: 180 }, { x: 250, y: 230 }]) await canvas.click({ position: point });
+  await canvas.dblclick({ position: { x: 200, y: 230 } });
+  await page.getByRole("button", { name: "Draw road" }).click();
+  await canvas.click({ position: { x: 200, y: 260 } });
+  await canvas.dblclick({ position: { x: 280, y: 260 } });
 
   const outline = () => page.evaluate(() => {
     const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Array<{
@@ -3267,6 +3275,31 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
 
   const bounds = await canvas.boundingBox();
   expect(bounds).not.toBeNull();
+  const circleOutline = () => page.evaluate(() => {
+    type Circle = { strokeWidth: () => number; dash: () => number[]; radius: () => number; getAbsoluteScale: () => { x: number } };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Circle[] }> } }).Konva;
+    const circle = konva.stages[0].find(".label-world-size-indicator")[0];
+    if (!circle) return null;
+    const scale = circle.getAbsoluteScale().x;
+    return { strokeWidth: Number((circle.strokeWidth() * scale).toFixed(5)), dash: circle.dash().map((length) => Number((length * scale).toFixed(5))), radius: circle.radius() };
+  });
+  for (const fontSize of [24, 32, 16]) {
+    await page.evaluate((size) => { document.documentElement.style.fontSize = `${size}px`; }, fontSize);
+    const factor = fontSize / 16;
+    for (const [name, cornerRadius] of [["New label, label, Labels", 2], ["Image 1, image, Images", 0], ["Area 1, area, Labels", 0], ["Path 1, path, Labels", 0]] as const) {
+      await page.getByRole("button", { name }).click();
+      await expect.poll(async () => {
+        const result = await outline();
+        return result && {
+          strokeWidth: Number(result.strokeWidth.toFixed(5)),
+          dash: result.dash.map((length) => Number(length.toFixed(5))),
+          cornerRadius: Number(result.cornerRadius.toFixed(5)),
+        };
+      }).toEqual({ strokeWidth: factor, dash: [4 * factor, 3 * factor], cornerRadius: cornerRadius * factor });
+      if (cornerRadius) await expect.poll(circleOutline).toEqual({ strokeWidth: factor, dash: [4 * factor, 3 * factor], radius: 50 });
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
   for (const delta of [0, -700, 1400]) {
     if (delta !== 0) {
       await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
@@ -3283,7 +3316,8 @@ test("keeps selection outlines consistent across zoom levels", async ({ page }) 
           dash: result.dash.map((length) => Number(length.toFixed(5))),
           cornerRadius: Number(result.cornerRadius.toFixed(5)),
         };
-      }).toEqual({ strokeWidth: 1, dash: [4, 3], cornerRadius });
+      }).toEqual({ strokeWidth: 1.5, dash: [6, 4.5], cornerRadius: cornerRadius * 1.5 });
+      if (cornerRadius) await expect.poll(circleOutline).toEqual({ strokeWidth: 1.5, dash: [6, 4.5], radius: 50 });
     }
   }
 });
@@ -3385,6 +3419,64 @@ test("culls off-screen objects and restores them on focus", async ({ page }) => 
   await labelRow.dblclick();
   await expect(labelRow).not.toHaveAttribute("aria-description");
   await expect(labelRow.locator(".lucide-ghost")).toHaveCount(0);
+});
+
+test("shows the selected label's world size at its anchor only in the editor", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  await canvas.click({ position: { x: 300, y: 200 } });
+  const indicator = () => page.evaluate(() => {
+    type Circle = { x: () => number; y: () => number; radius: () => number; listening: () => boolean; visible: () => boolean; getAbsoluteScale: () => { x: number } };
+    const konva = (window as unknown as { Konva: { stages: Array<{ find: (selector: string) => Circle[] }> } }).Konva;
+    const circle = konva.stages[0].find(".label-world-size-indicator")[0];
+    return circle ? { x: circle.x(), y: circle.y(), radius: circle.radius(), listening: circle.listening(), visible: circle.visible(), scale: circle.getAbsoluteScale().x } : null;
+  });
+  const anchor = {
+    x: Number(await page.getByRole("spinbutton", { name: "Position X", exact: true }).inputValue()),
+    y: Number(await page.getByRole("spinbutton", { name: "Position Y", exact: true }).inputValue()),
+  };
+  await expect.poll(indicator).toMatchObject({ ...anchor, radius: 9, listening: false });
+  const worldSize = page.getByRole("spinbutton", { name: "Label world size" });
+  await worldSize.fill("100");
+  await worldSize.press("Enter");
+  await expect.poll(indicator).toMatchObject({ ...anchor, radius: 50, visible: true });
+  await page.evaluate(() => {
+    type Stage = { find: (selector: string) => Array<{ visible: () => boolean }>; toCanvas: (options: { pixelRatio: number }) => HTMLCanvasElement };
+    const stage = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages[0];
+    const toCanvas = stage.toCanvas.bind(stage);
+    stage.toCanvas = (options) => {
+      Object.assign(window, { indicatorVisibleInCopy: stage.find(".label-world-size-indicator")[0].visible() });
+      return toCanvas(options);
+    };
+    Object.defineProperty(navigator.clipboard, "write", { configurable: true, value: async (items: ClipboardItem[]) => { await items[0].getType("image/png"); } });
+  });
+  await page.getByRole("button", { name: "Copy canvas to clipboard" }).click();
+  await expect(page.getByRole("status")).toHaveText("Canvas copied to clipboard");
+  expect(await page.evaluate(() => (window as unknown as { indicatorVisibleInCopy: boolean }).indicatorVisibleInCopy)).toBe(false);
+  await expect.poll(indicator).toMatchObject({ ...anchor, radius: 50, visible: true });
+  const bounds = await canvas.boundingBox();
+  await page.mouse.move(bounds!.x + 300, bounds!.y + 200);
+  await page.mouse.wheel(0, -250);
+  await expect.poll(async () => (await indicator())!.scale).toBeGreaterThan(1);
+  expect((await indicator())!.radius).toBe(50);
+
+  await page.getByRole("combobox", { name: "Label icon" }).selectOption("builtin:poi");
+  await page.getByRole("checkbox", { name: "Label leader line" }).check();
+  const endpoint = {
+    x: Number(await page.getByRole("spinbutton", { name: "Leader endpoint X" }).inputValue()),
+    y: Number(await page.getByRole("spinbutton", { name: "Leader endpoint Y" }).inputValue()),
+  };
+  await expect.poll(indicator).toMatchObject({ ...endpoint, radius: 50 });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await canvas.click({ position: { x: 100, y: 100 } });
+  await expect.poll(indicator).toBeNull();
+  await page.getByRole("button", { name: "New label, label, Labels" }).click();
+  await expect.poll(indicator).not.toBeNull();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Add label" })).toBeHidden();
+  await expect.poll(indicator).toBeNull();
 });
 
 test("culls small areas, images and labels while keeping focus and editing usable", async ({ page }) => {
