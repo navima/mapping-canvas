@@ -61,6 +61,17 @@ export function zoomCameraAtPoint(
   };
 }
 
+export function panCameraByPixels(
+  camera: CameraTransform,
+  delta: Point,
+): CameraTransform {
+  return {
+    ...camera,
+    x: camera.x - delta.x,
+    y: camera.y - delta.y,
+  };
+}
+
 export function pinchCameraAtPoint(
   projectAnchor: Point,
   screenMidpoint: Point,

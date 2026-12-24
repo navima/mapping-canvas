@@ -49,6 +49,37 @@ test("preserves the camera position and zoom across reloads", async ({ page }) =
   await expect.poll(() => canvasCamera(page)).toEqual(camera);
 });
 
+test("pans trackpad wheel gestures and zooms trackpad pinch gestures", async ({ page }) => {
+  await page.goto("/");
+  const canvas = page.locator("[data-canvas-host]");
+  await expect(canvas).toBeVisible();
+  await expect.poll(async () => (await canvasCamera(page)).scale).toBeGreaterThan(0);
+  const initial = await canvasCamera(page);
+  const bounds = await canvas.boundingBox();
+  await canvas.dispatchEvent("wheel", {
+    deltaX: 40,
+    deltaY: -20,
+    deltaMode: 0,
+    ctrlKey: false,
+    clientX: bounds!.x + 300,
+    clientY: bounds!.y + 200,
+  });
+  const panned = await canvasCamera(page);
+  expect(panned.scale).toBe(initial.scale);
+  expect(panned.x).toBe(initial.x - 40);
+  expect(panned.y).toBe(initial.y + 20);
+
+  await canvas.dispatchEvent("wheel", {
+    deltaX: 0,
+    deltaY: -10,
+    deltaMode: 0,
+    ctrlKey: true,
+    clientX: bounds!.x + 300,
+    clientY: bounds!.y + 200,
+  });
+  await expect.poll(async () => (await canvasCamera(page)).scale).toBeGreaterThan(panned.scale);
+});
+
 test("fits the restored project when the saved camera is invalid", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
