@@ -1,4 +1,6 @@
 import { isAssetReferenced, isFontReferenced, parseProjectDocument, resolveLabelArchetypeStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelArchetype, type LabelBackground, type LabelFont, type LabelIcon, type LabelStyle, type Layer, type Point, type ProjectAsset, type ProjectDocument, type ProjectFont, type ScaleCalibration } from "../model/document";
+import { renameObjectLinks } from "../model/objectLinks";
+import { getObjectGroups, normalizeObjectName } from "../model/objectNames";
 
 export type CanvasObjectUpdates = {
   name?: string;
@@ -340,9 +342,21 @@ export function applyCommand(document: ProjectDocument, command: EditorCommand):
     const objectIndex = document.objects.findIndex((object) => object.id === command.objectId);
     if (objectIndex === -1) throw new Error(`Unknown object: ${command.objectId}`);
 
-    const objects = document.objects.map((object, index) =>
+    let objects = document.objects.map((object, index) =>
       index === objectIndex ? { ...object, ...command.updates } as CanvasObject : object,
     );
+    if ("name" in command.updates || "text" in command.updates || "label" in command.updates) {
+      const previousNames = getObjectGroups(document).flatMap((group) => group.objects);
+      const previous = previousNames.find(({ object }) => object.id === command.objectId)!;
+      const next = getObjectGroups({ ...document, objects }).flatMap((group) => group.objects).find(({ object }) => object.id === command.objectId)!;
+      const firstMatch = previousNames.find(({ name }) => normalizeObjectName(name) === normalizeObjectName(previous.name));
+      if (previous.name !== next.name && firstMatch?.object.id === command.objectId) {
+        objects = objects.map((object) => object.description === undefined ? object : {
+          ...object,
+          description: renameObjectLinks(object.description, previous.name, next.name),
+        });
+      }
+    }
     return parseProjectDocument({ ...document, objects });
   }
 

@@ -396,8 +396,8 @@ test("description object links select the named object", async ({ page }) => {
   await page.getByRole("textbox", { name: "Label text" }).fill("Port");
   await page.getByRole("textbox", { name: "Label text" }).blur();
   await page.getByRole("button", { name: "Castle, label, Labels" }).click();
-  await expect(panel).toContainText("[[harbor]]");
-  await expect(panel.getByRole("link", { name: "harbor" })).toHaveCount(0);
+  await expect(panel.getByRole("link", { name: "Port" })).toHaveCount(1);
+  await expect(panel.locator("code")).toHaveText("[[Harbor]]");
   await page.getByRole("button", { name: "Close objects search" }).click();
   await page.getByRole("button", { name: "Port, label, Labels" }).click();
   await expect(page.getByRole("button", { name: "Port, label, Labels" })).toHaveAttribute("aria-pressed", "true");

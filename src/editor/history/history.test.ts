@@ -3,6 +3,56 @@ import { createProject } from "../model/createProject";
 import { createEditorState, editorReducer } from "./history";
 
 describe("editor history", () => {
+  it("renames resolved description links in the same undo step", () => {
+    const project = createProject();
+    const base = { type: "empty" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {} };
+    const target = { ...base, id: "target", name: "Harbor", zOrder: 2, description: "Self: [[Harbor]]" };
+    const notes = { ...base, id: "notes", name: "Notes", description: "Visit **[[ harbor ]]** and [[HARBOR]]. `[[Harbor]]` [link [[Harbor]]](https://example.com) [[Harbor town]]" };
+    const initial = createEditorState({ ...project, objects: [target, notes] });
+    const renamed = editorReducer(initial, { type: "execute", command: { type: "object.update", objectId: target.id, updates: { name: "Port" } } });
+    expect(renamed.document.objects[0].description).toBe("Self: [[Port]]");
+    expect(renamed.document.objects[1].description).toBe("Visit **[[Port]]** and [[Port]]. `[[Harbor]]` [link [[Harbor]]](https://example.com) [[Harbor town]]");
+    const undone = editorReducer(renamed, { type: "undo" });
+    expect(undone.document).toEqual(initial.document);
+    expect(editorReducer(undone, { type: "redo" }).document).toEqual(renamed.document);
+  });
+
+  it("uses displayed names and only updates links resolving to the renamed object", () => {
+    const project = createProject();
+    const base = { type: "empty" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, styleOverrides: {} };
+    const first = { ...base, id: "first", name: "Harbor", zOrder: 3 };
+    const duplicate = { ...base, id: "duplicate", name: "harbor", zOrder: 2 };
+    const fallback = { ...base, id: "fallback", zOrder: 1, description: "[[Harbor]] [[Empty 3]]" };
+    const initial = createEditorState({ ...project, objects: [first, duplicate, fallback] });
+    const renamedDuplicate = editorReducer(initial, { type: "execute", command: { type: "object.update", objectId: duplicate.id, updates: { name: "Bay" } } });
+    expect(renamedDuplicate.document.objects[2].description).toBe("[[Harbor]] [[Empty 3]]");
+    const renamedFallback = editorReducer(renamedDuplicate, { type: "execute", command: { type: "object.update", objectId: fallback.id, updates: { name: "Outpost" } } });
+    expect(renamedFallback.document.objects[2].description).toBe("[[Harbor]] [[Outpost]]");
+  });
+
+  it("preserves Markdown text when link names contain entities or formatting characters", () => {
+    const project = createProject();
+    const base = { type: "empty" as const, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, styleOverrides: {}, zOrder: 0 };
+    const initial = createEditorState({ ...project, objects: [
+      { ...base, id: "target", name: "Fish & Chips" },
+      { ...base, id: "notes", description: "[[Fish &amp; Chips]]" },
+    ] });
+    const renamed = editorReducer(initial, { type: "execute", command: { type: "object.update", objectId: "target", updates: { name: "A * B & C" } } });
+    expect(renamed.document.objects[1].description).toBe("[[A \\* B &amp; C]]");
+    const renamedAgain = editorReducer(renamed, { type: "execute", command: { type: "object.update", objectId: "target", updates: { name: "Cafe" } } });
+    expect(renamedAgain.document.objects[1].description).toBe("[[Cafe]]");
+  });
+
+  it("updates links only when the effective display name changes", () => {
+    const project = createProject();
+    const area = { id: "area", type: "area" as const, kind: "region" as const, smoothness: 0, layerId: project.layers[1].id, position: { x: 0, y: 0 }, rotation: 0, zOrder: 0, styleOverrides: {}, name: "Region", label: "Old label", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }], ...project.styles.area, description: "[[Region]] [[Old label]]" };
+    const initial = createEditorState({ ...project, objects: [area] });
+    const changedLabel = editorReducer(initial, { type: "execute", command: { type: "object.update", objectId: area.id, updates: { label: "New label" } } });
+    expect(changedLabel.document.objects[0].description).toBe("[[Region]] [[Old label]]");
+    const removedName = editorReducer(changedLabel, { type: "execute", command: { type: "object.update", objectId: area.id, updates: { name: "" } } });
+    expect(removedName.document.objects[0].description).toBe("[[New label]] [[Old label]]");
+  });
+
   it("converts object types with valid defaults and supports undo and redo", () => {
     const project = createProject();
     project.labelArchetypes = [{ id: "default", name: "Default", parentId: null, style: { fontSize: 24, color: "#123456" } }];

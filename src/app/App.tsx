@@ -13,6 +13,7 @@ import { importImageFile, isSupportedImageFile } from "../assets/importImage";
 import { applyCommand, type EditorCommand } from "../editor/commands/applyCommand";
 import { builtInLabelFonts, isAssetReferenced, isFontReferenced, resolveAreaLabelStyle, resolveLabelArchetypeStyle, resolveLabelStyle, resolvePathLabelStyle, type CanvasObject, type ImageObject, type LabelAlignment, type LabelFont, type LabelStyle, type Point, type ProjectDocument } from "../editor/model/document";
 import { createProject } from "../editor/model/createProject";
+import { getObjectGroups, normalizeObjectName } from "../editor/model/objectNames";
 import { createEditorState, editorReducer } from "../editor/history/history";
 import { readProjectArchive, writeProjectArchive } from "../project-file/archive";
 import { readLocalProject, saveLocalProject } from "../project-file/localProject";
@@ -49,7 +50,7 @@ function objectLinkPlugin(objects: Map<string, string>) {
         const parts: Node[] = [];
         let offset = 0;
         for (const match of child.value.matchAll(/\[\[([^\]\n[]+)\]\]/g)) {
-          const objectId = objects.get(match[1].trim().toLocaleLowerCase());
+          const objectId = objects.get(normalizeObjectName(match[1]));
           if (!objectId) continue;
           if (match.index > offset) parts.push({ type: "text", value: child.value.slice(offset, match.index) });
           parts.push({ type: "link", url: "#object", data: { hProperties: { "data-object-id": objectId } }, children: [{ type: "text", value: match[1] }] });
@@ -220,27 +221,13 @@ export default function App() {
   const selectedArea = selectedObject?.type === "area" ? selectedObject : null;
   const selectedAreaLabelStyle = selectedArea ? resolveAreaLabelStyle(document, selectedArea) : null;
   const normalizedObjectSearch = objectSearchQuery.trim().toLocaleLowerCase();
-  const allObjectGroups = [...document.layers].reverse().map((layer) => {
-    const typeCounts: Record<CanvasObject["type"], number> = { image: 0, label: 0, area: 0, path: 0, empty: 0 };
-    const objects = document.objects
-      .filter((object) => object.layerId === layer.id)
-      .sort((left, right) => right.zOrder - left.zOrder)
-      .map((object) => {
-        typeCounts[object.type] += 1;
-        const typeName = object.type[0].toUpperCase() + object.type.slice(1);
-        const fallbackName = `${typeName} ${typeCounts[object.type]}`;
-        const labelText = textDraft?.objectId === object.id ? textDraft.text : object.type === "label" ? object.text : object.type === "area" || object.type === "path" ? object.label ?? "" : "";
-        const name = (object.type === "area" || object.type === "image" || object.type === "empty" ? object.name?.trim() : undefined) || labelText.trim() || fallbackName;
-        return { object, name };
-      });
-    return { layer, objects };
-  });
+  const allObjectGroups = getObjectGroups(document, textDraft);
   const descriptionObjectNames = new Map<string, string>();
   let selectedObjectName = "Description";
   for (const { objects } of allObjectGroups) {
     for (const { object, name } of objects) {
       if (object.id === selectedObjectId) selectedObjectName = name;
-      const key = name.toLocaleLowerCase();
+      const key = normalizeObjectName(name);
       if (!descriptionObjectNames.has(key)) descriptionObjectNames.set(key, object.id);
     }
   }

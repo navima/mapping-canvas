@@ -30,6 +30,8 @@ Select an image and choose Paint image mask to hide or restore parts of it. The 
 
 Labels can display a built-in point-of-interest icon or a custom icon. Add PNG, JPEG, or WebP icons under Project Settings, then select one in a label's properties. Icons are centered on the label position, or on its leader endpoint when a leader line is enabled. Custom icons are stored in the project and can be reused by multiple labels.
 
+Object descriptions support links such as `[[Harbor]]`. Links are matched case-insensitively to displayed object names and update when their target is renamed; if names are duplicated, the first object in the object list is the target.
+
 ## Deployment
 
 Pushes to `master` build and deploy the app to GitHub Pages using GitHub Actions. The workflow can also be run manually from the Actions tab.
