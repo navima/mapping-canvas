@@ -32,6 +32,89 @@ function canvasCamera(page: Page) {
   });
 }
 
+test("tracks unsaved changes across save, undo, reload and open", async ({ page }) => {
+  await page.goto("/");
+  const indicator = page.getByRole("status", { name: "Unsaved changes" });
+  await expect(indicator).toHaveCount(0);
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 350, y: 220 } });
+  await expect(indicator).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  const download = await downloadPromise;
+  const savedFile = readFileSync((await download.path())!);
+  await expect(indicator).toHaveCount(0);
+
+  const text = page.getByRole("textbox", { name: "Label text" });
+  await text.fill("Harbor");
+  await expect(indicator).toBeVisible();
+  await text.blur();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(indicator).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(indicator).toBeVisible();
+
+  await expect.poll(async () => (await localProject(page))?.document.objects[0]?.text).toBe("Harbor");
+  await page.reload();
+  await expect(indicator).toBeVisible();
+  await page.getByLabel("Open project file").setInputFiles({ name: "saved.maproj", mimeType: "application/zip", buffer: savedFile });
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  await expect(indicator).toHaveCount(0);
+});
+
+test("keeps the unsaved indicator when a download fails", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 350, y: 220 } });
+  await page.evaluate(() => {
+    URL.createObjectURL = () => { throw new Error("Download unavailable"); };
+  });
+  await page.getByRole("button", { name: "Save project" }).click();
+  await expect(page.getByText("Download unavailable")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+});
+
+test("keeps changes made while a save is finishing unsaved", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 350, y: 220 } });
+  await page.evaluate(() => {
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      document.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')!.click();
+      return createObjectURL(blob);
+    };
+  });
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project" }).click();
+  await download;
+  const indicator = page.getByRole("status", { name: "Unsaved changes" });
+  await expect(indicator).toBeVisible();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(indicator).toHaveCount(0);
+});
+
+test("marks a saved description draft clean after reload", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add label" }).click();
+  await page.locator("[data-canvas-host]").click({ position: { x: 350, y: 220 } });
+  await page.getByRole("button", { name: "Open description" }).click();
+  const panel = page.getByRole("region", { name: "Object description" });
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  const editor = panel.getByRole("textbox", { name: "Description markdown" });
+  await editor.fill("Saved draft");
+  const download = page.waitForEvent("download");
+  await editor.press("Control+s");
+  await download;
+  const indicator = page.getByRole("status", { name: "Unsaved changes" });
+  await expect(indicator).toHaveCount(0);
+  await expect.poll(async () => (await localProject(page))?.savedDocument).toContain("Saved draft");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New label, label, Labels" })).toBeVisible();
+  await expect(indicator).toHaveCount(0);
+});
+
 test("reuses and restores label icons at label positions and leader endpoints", async ({ page }) => {
   await page.goto("/");
   const canvas = page.locator("[data-canvas-host]");
@@ -689,7 +772,7 @@ async function localProject(page: Page) {
       request.onerror = () => reject(request.error);
     });
     try {
-      return await new Promise<{ document: { objects: Array<{ type: string; text?: string }> }; assets: Array<{ id: string; data: Blob | { kind: string; pixels: Uint8ClampedArray } }> } | undefined>((resolve, reject) => {
+      return await new Promise<{ document: { objects: Array<{ type: string; text?: string }> }; assets: Array<{ id: string; data: Blob | { kind: string; pixels: Uint8ClampedArray } }>; savedDocument?: string } | undefined>((resolve, reject) => {
         const request = database.transaction("projects").objectStore("projects").get("current");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);

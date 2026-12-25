@@ -71,6 +71,13 @@ function withDescriptionDraft(snapshot: ProjectDocument, draft: { objectId: stri
     : snapshot;
 }
 
+function serializeDocument(document: ProjectDocument): string {
+  return JSON.stringify(document, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
+      : value);
+}
+
 function formatAssetSize(size: number | undefined): string {
   return size === undefined ? "Size unavailable" : size > 0 && size < 1000 ? "< 0.001 MB" : `${(size / 1000000).toFixed(3)} MB`;
 }
@@ -139,6 +146,8 @@ export default function App() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState(createProject()));
   const [isMobileView, setIsMobileView] = useState(() => window.matchMedia(mobileViewQuery).matches);
   const { document } = state;
+  const [savedDocument, setSavedDocument] = useState(() => serializeDocument(document));
+  const projectGeneration = useRef(0);
   const [numericPreview, setNumericPreview] = useState<typeof document | null>(null);
   const isNumericPreview = useRef(false);
   const defaultLayers = useRef({ image: document.layers[0].id, label: document.layers[document.layers.length - 1].id });
@@ -196,6 +205,12 @@ export default function App() {
   const loadProjectRef = useRef<(source: File | string) => Promise<void>>(async () => {});
   const hasStartedProjectRestore = useRef(false);
   const selectedObject = document.objects.find((object) => object.id === selectedObjectId);
+  const documentWithDescriptionDraft = useMemo(() => serializeDocument(withDescriptionDraft(document, descriptionDraft)), [document, descriptionDraft]);
+  const textDraftObject = document.objects.find((object) => object.id === textDraft?.objectId);
+  const hasTextDraft = textDraft && (textDraftObject?.type === "label" ? textDraft.text !== textDraftObject.text
+    : textDraftObject?.type === "area" ? textDraft.text !== (textDraftObject.label ?? "") : false);
+  const hasUnsavedChanges = documentWithDescriptionDraft !== savedDocument || hasTextDraft
+    || (isRenamingProject && !!projectNameDraft.trim() && projectNameDraft.trim() !== document.name);
   const selectedLabel = selectedObject?.type === "label" ? selectedObject : null;
   const selectedLabelStyle = selectedLabel ? resolveLabelStyle(document, selectedLabel) : null;
   const selectedImage = selectedObject?.type === "image" ? selectedObject : null;
@@ -500,6 +515,7 @@ export default function App() {
   async function saveProject() {
     try {
       const snapshot = withDescriptionDraft(document, descriptionDraftRef.current);
+      const generation = projectGeneration.current;
       commitDescriptionDraft();
       const archive = await writeProjectArchive(snapshot, assetStore);
       const url = URL.createObjectURL(archive);
@@ -516,6 +532,7 @@ export default function App() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (projectGeneration.current === generation) setSavedDocument(serializeDocument(snapshot));
       setImageImportStatus("Project saved");
     } catch (error) {
       setImageImportStatus(error instanceof Error ? error.message : "Unable to save project");
@@ -585,6 +602,8 @@ export default function App() {
       }));
       assetStore.replaceWith(restoredAssets);
       loadedFaces.forEach((face) => globalThis.document.fonts.add(face));
+      projectGeneration.current += 1;
+      setSavedDocument(serializeDocument(loadedDocument));
       dispatch({ type: "reset", document: loadedDocument });
       defaultLayers.current = {
         image: loadedDocument.layers[0].id,
@@ -628,6 +647,8 @@ export default function App() {
             image: saved.document.layers[0].id,
             label: saved.document.layers[saved.document.layers.length - 1].id,
           };
+          projectGeneration.current += 1;
+          setSavedDocument(saved.savedDocument ?? serializeDocument(saved.document));
           dispatch({ type: "reset", document: saved.document });
           if (!restoredCamera) setFitRequest((request) => request + 1);
         }
@@ -660,11 +681,11 @@ export default function App() {
     if (isRenamingProject && projectNameDraft.trim()) {
       snapshot = applyCommand(snapshot, { type: "project.rename", name: projectNameDraft });
     }
-    void saveLocalProject(snapshot, assetStore).then(
+    void saveLocalProject(snapshot, assetStore, savedDocument).then(
       () => setLocalStorageError(null),
       () => setLocalStorageError("Unable to save locally. Download a project file to save your work."),
     );
-  }, [assetStore, camera.scale, canSaveLocally, descriptionDraft, document, isLoadingProject, isRenamingProject, isRestoringProject, projectNameDraft, textDraft]);
+  }, [assetStore, camera.scale, canSaveLocally, descriptionDraft, document, isLoadingProject, isRenamingProject, isRestoringProject, projectNameDraft, savedDocument, textDraft]);
 
   async function importFont(file: File) {
     if (fontImportingRef.current) return;
@@ -1162,6 +1183,7 @@ export default function App() {
             setIsRenamingProject(true);
           }}>{document.name}</button>}
           <span className="save-state">.maproj</span>
+          {hasUnsavedChanges && <span className="unsaved-indicator" role="status" aria-label="Unsaved changes" title="Unsaved changes"><span aria-hidden="true">Unsaved changes</span></span>}
         </div>
         <div className="top-actions">
           <button className="top-action" type="button" title="Open project" aria-label="Open project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => projectInputRef.current?.click()}>

@@ -37,6 +37,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .project-name-input { width: 220px; padding: 3px 5px; color: var(--text); border: 1px solid var(--accent); border-radius: 3px; background: var(--shell-raised); font: inherit; }
 .project-dot, .status-led { width: 7px; height: 7px; border-radius: 50%; background: #9dc96b; }
 .save-state { margin-left: 5px; padding-left: 13px; border-left: 1px solid #3b4941; color: var(--muted); font-size: 11px; }
+.unsaved-indicator { display: flex; align-items: center; gap: 5px; color: #e7bc6c; font-size: 11px; white-space: nowrap; }
+.unsaved-indicator::before { content: ""; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
 .top-actions { display: flex; align-items: center; gap: 3px; }
 .top-action, .small-icon-button { display: grid; place-items: center; color: #a7b3aa; border: 0; background: transparent; cursor: pointer; }
 .top-action { width: 30px; height: 30px; border: 1px solid transparent; border-radius: 6px; }
@@ -259,6 +261,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .brand > span:last-child { display: none; }
   .project-title { min-width: 0; flex: 1; margin: 0; }
   .mobile-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .unsaved-indicator > span { display: none; }
   .top-action { width: 44px; height: 44px; }
   .top-actions .top-action:not(:first-child), .tool-rail, .inspector, .project-settings-column { display: none; }
   .canvas-column { width: 100%; }

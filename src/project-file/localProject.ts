@@ -9,7 +9,7 @@ const database = new Promise<IDBDatabase>((resolve, reject) => {
   request.onblocked = () => reject(new Error("Local project storage is blocked"));
 });
 
-export async function saveLocalProject(document: ProjectDocument, assetStore: AssetStore): Promise<void> {
+export async function saveLocalProject(document: ProjectDocument, assetStore: AssetStore, savedDocument: string): Promise<void> {
   const assets = [...document.assets, ...(document.fonts ?? [])].map(({ id }) => {
     const mask = assetStore.getMask(id);
     if (mask) {
@@ -24,14 +24,14 @@ export async function saveLocalProject(document: ProjectDocument, assetStore: As
   const db = await database;
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction("projects", "readwrite");
-    transaction.objectStore("projects").put({ document, assets }, "current");
+    transaction.objectStore("projects").put({ document, assets, savedDocument }, "current");
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error("Unable to save local project"));
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
-export async function readLocalProject(): Promise<{ document: ProjectDocument; assets: AssetStore } | null> {
+export async function readLocalProject(): Promise<{ document: ProjectDocument; assets: AssetStore; savedDocument: string | null } | null> {
   const db = await database;
   const value = await new Promise<unknown>((resolve, reject) => {
     const request = db.transaction("projects", "readonly").objectStore("projects").get("current");
@@ -66,5 +66,5 @@ export async function readLocalProject(): Promise<{ document: ProjectDocument; a
   for (const { id } of [...document.assets, ...(document.fonts ?? [])]) {
     if (!assets.get(id) && !assets.getMask(id)) throw new Error(`Missing data for asset: ${id}`);
   }
-  return { document, assets };
+  return { document, assets, savedDocument: "savedDocument" in value && typeof value.savedDocument === "string" ? value.savedDocument : null };
 }
