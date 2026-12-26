@@ -1176,6 +1176,9 @@ export default function App() {
           <button className="top-action" type="button" title="Open project" aria-label="Open project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => projectInputRef.current?.click()}>
             <FolderOpen size={16} />
           </button>
+          {isMobileView && <button className="top-action mobile-description-action" type="button" title={isDescriptionOpen ? "Close object description" : "Open object description"} aria-label={isDescriptionOpen ? "Close object description" : "Open object description"} aria-expanded={isDescriptionOpen} aria-controls={isDescriptionOpen ? "description-panel" : undefined} onClick={() => { commitDescriptionDraft(); setDescriptionMode("display"); setIsDescriptionOpen((isOpen) => !isOpen); }}>
+            <FileText size={16} />
+          </button>}
           <button className="top-action" type="button" title="Save project" aria-label="Save project" disabled={isLoadingProject || pendingImageOperations > 0 || isImportingFont} onClick={() => void saveProject()}>
             <Save size={16} />
           </button>
@@ -1303,23 +1306,23 @@ export default function App() {
               if (fontFiles.length > 0) void (async () => { for (const file of fontFiles) await importFont(file); })();
             }}
           />
-          {!isMobileView && isDescriptionOpen && (
+          {isDescriptionOpen && (
             <section id="description-panel" className="description-panel" aria-label="Object description">
               <div className="description-heading">
                 <div className="panel-title"><FileText size={15} /><h2 title={selectedObjectName}>{selectedObjectName}</h2></div>
-                <button className="small-icon-button" type="button" title="Edit description" aria-label="Edit description" disabled={!selectedObject || descriptionMode === "edit"} onClick={() => setDescriptionMode("edit")}><Pencil size={14} /></button>
+                {!isMobileView && <button className="small-icon-button" type="button" title="Edit description" aria-label="Edit description" disabled={!selectedObject || descriptionMode === "edit"} onClick={() => setDescriptionMode("edit")}><Pencil size={14} /></button>}
                 <button className="small-icon-button" type="button" title="Close description" aria-label="Close description panel" onClick={() => { commitDescriptionDraft(); setDescriptionMode("display"); setIsDescriptionOpen(false); }}><X size={14} /></button>
               </div>
               {selectedObject ? <>
                 {containingAreas.length > 0 && <nav className="area-hierarchy" aria-label="Containing areas">
                   {containingAreas.map((area, index) => <span key={area.id}>{index > 0 && <ChevronRight size={12} aria-hidden="true" />}<button type="button" onClick={() => { selectObject(area.id); focusObject(area.id); }}>{area.name}</button></span>)}
                 </nav>}
-                {descriptionMode === "edit" ? <textarea autoFocus aria-label="Description markdown" value={descriptionDraft?.objectId === selectedObject.id ? descriptionDraft.text : selectedObject.description ?? ""} onChange={(event) => { const draft = { objectId: selectedObject.id, text: event.currentTarget.value }; descriptionDraftRef.current = draft; setDescriptionDraft(draft); }} onBlur={() => { commitDescriptionDraft(); setDescriptionMode("display"); }} /> :
+                {descriptionMode === "edit" && !isMobileView ? <textarea autoFocus aria-label="Description markdown" value={descriptionDraft?.objectId === selectedObject.id ? descriptionDraft.text : selectedObject.description ?? ""} onChange={(event) => { const draft = { objectId: selectedObject.id, text: event.currentTarget.value }; descriptionDraftRef.current = draft; setDescriptionDraft(draft); }} onBlur={() => { commitDescriptionDraft(); setDescriptionMode("display"); }} /> :
                   <div className="description-content">{selectedObject.description ? <ReactMarkdown skipHtml remarkPlugins={[objectLinkPlugin(descriptionObjectNames)]} components={{ a: ({ children, node, ...props }) => {
                     const objectId = node?.properties["data-object-id"];
                     return typeof objectId === "string" ? <a {...props} onClick={(event) => { event.preventDefault(); selectObject(objectId); focusObject(objectId); }}>{children}</a> : <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
                   }, img: ({ alt }) => <span>{alt}</span> }}>{selectedObject.description}</ReactMarkdown> : <p className="description-empty">No description</p>}</div>}
-              </> : <p className="description-empty">{selectedObjectIds.length > 1 ? `${selectedObjectIds.length} objects selected` : "No object selected"}</p>}
+              </> : <p className="description-empty">{isMobileView ? "Tap an object to view its description" : selectedObjectIds.length > 1 ? `${selectedObjectIds.length} objects selected` : "No object selected"}</p>}
             </section>
           )}
           {!isMobileView && activeTool === "mask" && selectedImage && (

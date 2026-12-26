@@ -866,14 +866,21 @@ test("mobile viewer opens and navigates a project without editing it", async ({ 
   const canvas = page.locator("[data-canvas-host]");
   await page.getByRole("button", { name: "Add label" }).click();
   await canvas.click({ position: { x: 700, y: 300 } });
+  await page.getByRole("button", { name: "Open description" }).click();
+  const editor = page.getByRole("region", { name: "Object description" });
+  await editor.getByRole("button", { name: "Edit description" }).click();
+  await editor.getByRole("textbox", { name: "Description markdown" }).fill("Mobile preview description.");
+  await editor.getByRole("textbox", { name: "Description markdown" }).blur();
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save project" }).click();
   const download = await downloadPromise;
   const projectPath = await download.path();
   expect(projectPath).not.toBeNull();
+  await page.getByRole("button", { name: "Close description panel" }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: "Open project", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open object description" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add label" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Save project" })).toBeHidden();
   await page.getByLabel("Open project file").setInputFiles({ name: "map.maproj", mimeType: "application/zip", buffer: readFileSync(projectPath!) });
@@ -883,6 +890,24 @@ test("mobile viewer opens and navigates a project without editing it", async ({ 
     const focus = await canvasFocus(page);
     return Math.hypot(focus.centerX - focus.viewportCenterX, focus.centerY - focus.viewportCenterY);
   }).toBeLessThan(1);
+
+  await page.getByRole("button", { name: "Open object description" }).click();
+  const mobileDescription = page.getByRole("region", { name: "Object description" });
+  await expect(mobileDescription.getByText("Tap an object to view its description")).toBeVisible();
+  await expect(mobileDescription.getByRole("button", { name: "Edit description" })).toHaveCount(0);
+  const canvasBounds = await canvas.boundingBox();
+  expect(canvasBounds).not.toBeNull();
+  await canvas.evaluate((host, { left, top, x, y }) => {
+    host.setPointerCapture = () => {};
+    host.hasPointerCapture = () => false;
+    host.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", clientX: left + x, clientY: top + y, button: 0, buttons: 1,
+    }));
+    host.dispatchEvent(new PointerEvent("pointerup", {
+      bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", clientX: left + x, clientY: top + y, button: 0, buttons: 0,
+    }));
+  }, { left: canvasBounds!.x, top: canvasBounds!.y, x: canvasBounds!.width / 2, y: canvasBounds!.height / 2 });
+  await expect(mobileDescription.getByText("Mobile preview description.")).toBeVisible();
 
   const bounds = await canvas.boundingBox();
   expect(bounds).not.toBeNull();

@@ -263,6 +263,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .mobile-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .unsaved-indicator > span { display: none; }
   .top-action { width: 44px; height: 44px; }
-  .top-actions .top-action:not(:first-child), .tool-rail, .inspector, .project-settings-column { display: none; }
+  .top-actions .top-action:not(:first-child):not(.mobile-description-action), .tool-rail, .inspector, .project-settings-column { display: none; }
+  .top-actions .top-action.mobile-description-action { display: grid; }
   .canvas-column { width: 100%; }
+  .description-panel { top: auto; bottom: 14px; width: calc(100% - 28px); max-height: min(45dvh, calc(100% - 28px)); }
 }

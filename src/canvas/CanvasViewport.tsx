@@ -744,7 +744,7 @@ export default function CanvasViewport({
       tool: interactionTool,
       start: screenPosition,
       lastPosition: screenPosition,
-      objectId: interactionTool === "select" ? hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null : null,
+      objectId: interactionTool === "select" || readOnly && interactionTool === "pan" ? hitLeaderHandle?.id ?? hitVertex?.object.id ?? hitObject?.id ?? null : null,
       vertexIndex: interactionTool === "select" ? hitVertex?.index ?? null : null,
       leaderEndpoint: Boolean(hitLeaderHandle),
       origin: hitLeaderHandle?.leaderEnd ?? (interactionTool === "select"
@@ -950,6 +950,8 @@ export default function CanvasViewport({
         x: interaction.cameraOrigin.x + position.x - interaction.start.x,
         y: interaction.cameraOrigin.y + position.y - interaction.start.y,
       });
+    } else if (readOnly && interaction.tool === "pan") {
+      onSelect(interaction.objectId);
     } else if (interaction.tool === "label" && !interaction.moved) {
       onCreateLabel(toProjectPosition(position));
     } else if (interaction.tool === "empty" && !interaction.moved) {
